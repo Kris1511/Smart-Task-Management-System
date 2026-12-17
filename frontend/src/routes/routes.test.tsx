@@ -1,0 +1,78 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchDashboardSummary } from '../api/dashboard'
+import { renderApp } from '../test/renderApp'
+
+vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
+
+beforeEach(() => {
+  // Keep the dashboard in its loading state; dashboard behaviour has its own tests.
+  vi.mocked(fetchDashboardSummary).mockReturnValue(new Promise(() => {}))
+})
+
+describe('route protection', () => {
+  it('redirects anonymous users to the login page', async () => {
+    const { router } = renderApp('/projects')
+    expect(await screen.findByRole('heading', { name: /sign in to your account/i })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('sends signed-in users from / to the dashboard', async () => {
+    const { router } = renderApp('/', 'EMPLOYEE')
+    expect(await screen.findByText(/loading dashboard/i)).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/dashboard')
+  })
+
+  it('blocks non-admins from user management', async () => {
+    renderApp('/admin/users', 'PROJECT_MANAGER')
+    expect(await screen.findByText(/you don't have access to this page/i)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /user management/i })).not.toBeInTheDocument()
+  })
+
+  it('allows admins into user management', async () => {
+    renderApp('/admin/users', 'ADMIN')
+    expect(await screen.findByRole('heading', { name: /user management/i })).toBeInTheDocument()
+  })
+
+  it('shows a not-found page for unknown paths', async () => {
+    renderApp('/does-not-exist', 'EMPLOYEE')
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
+  })
+})
+
+describe('navigation', () => {
+  it('shows the admin entry only to admins', async () => {
+    renderApp('/help', 'EMPLOYEE')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(within(nav).queryByRole('link', { name: /user management/i })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: /dashboard/i })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['/tasks', /^tasks$/i],
+    ['/tasks/my', /my tasks/i],
+    ['/tasks/7', /task #7/i],
+    ['/projects', /^projects$/i],
+    ['/projects/3', /project #3/i],
+    ['/analytics', /analytics/i],
+    ['/calendar', /calendar/i],
+    ['/team', /team members/i],
+    ['/reports', /reports/i],
+    ['/notifications', /notifications/i],
+    ['/profile', /my profile/i],
+    ['/settings', /settings/i],
+    ['/help', /help & support/i],
+  ])('renders %s', async (path, heading) => {
+    renderApp(path, 'PROJECT_MANAGER')
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+  })
+
+  it('logs the user out from the sidebar', async () => {
+    const { router } = renderApp('/help', 'EMPLOYEE')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    await userEvent.click(within(nav).getByRole('button', { name: /logout/i }))
+    expect(await screen.findByRole('heading', { name: /sign in to your account/i })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+})

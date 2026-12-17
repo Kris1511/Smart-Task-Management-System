@@ -1,0 +1,33 @@
+# --- Secrets & local environment ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+ngrok.yml
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# --- Frontend ---
+node_modules/
+dist/
+coverage/
+*.local
+npm-debug.log*
+
+# --- Backend (Maven) ---
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+hs_err_pid*
+
+# --- Local tooling ---
+.claude/settings.local.json

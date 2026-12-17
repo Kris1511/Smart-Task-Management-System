@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+
+/*
+ * TaskFlow design tokens.
+ * Light theme with a blue primary accent, following the supplied dashboard reference.
+ * Chart colours come from a validated palette (see src/config/chartColors.ts).
+ */
+@theme {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --color-page: #f4f6fa;
+  --color-surface: #ffffff;
+  --color-line: #e6e9f0;
+
+  --color-ink: #191c24;
+  --color-ink-muted: #5f6676;
+  --color-ink-subtle: #8a91a1;
+
+  --color-brand-50: #eef5fe;
+  --color-brand-100: #cce3fd;
+  --color-brand-200: #9dc8f7;
+  --color-brand-500: #2370cd;
+  --color-brand-600: #1b64be;
+  --color-brand-700: #0f4a96;
+
+  --color-good: #0aac23;
+  --color-good-ink: #006c10;
+  --color-warning: #fbb315;
+  --color-serious: #f18a59;
+  --color-critical: #dc3c3d;
+  --color-critical-ink: #b42324;
+
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-page font-sans text-ink antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+}
