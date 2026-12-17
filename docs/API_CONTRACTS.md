@@ -19,11 +19,27 @@ During Phase 1 they are served by the dev-only demo adapter (`npm run dev:demo`)
   "error": "VALIDATION_FAILED",
   "message": "Request is invalid.",
   "path": "/api/tasks",
+  "requestId": "3f2c9a1e-…",
   "fieldErrors": [{ "field": "title", "message": "must not be blank" }]
 }
 ```
 
-`fieldErrors` is present only for validation failures (400).
+`fieldErrors` is present only for validation failures (400). `requestId` matches the `X-Request-Id`
+response header and the server log lines for that request (implemented in Phase 2). A client may send its
+own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is replaced.
+
+| `error` code | Status | When |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | Bean Validation failed on body or parameters (`fieldErrors` lists each field) |
+| `MALFORMED_REQUEST` | 400 | Body missing or not valid JSON |
+| `BAD_REQUEST` | 400 | Wrong parameter type, missing parameter, or a business rule rejected the input |
+| `UNAUTHORIZED` | 401 | (Phase 3) missing, invalid or expired token |
+| `FORBIDDEN` | 403 | Authenticated but not allowed |
+| `NOT_FOUND` | 404 | Unknown path or resource |
+| `METHOD_NOT_ALLOWED` | 405 | Wrong HTTP method |
+| `CONFLICT` | 409 | Duplicate / constraint violation / concurrent modification |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` |
+| `INTERNAL_ERROR` | 500 | Unexpected error — details only in server logs, found via `requestId` |
 
 | Status | Meaning |
 |---|---|
@@ -53,6 +69,19 @@ Response:
 | TaskStatus | `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE`, `BLOCKED` |
 | TaskPriority | `LOW`, `MEDIUM`, `HIGH`, `URGENT` |
 | WorkloadStatus | `LIGHT`, `BALANCED`, `HIGH`, `OVERLOADED` |
+
+---
+
+## Health (implemented — Phase 2)
+
+| Endpoint | Access | Response |
+|---|---|---|
+| `GET /actuator/health` | public | `{"status":"UP"}` — no component details |
+| `GET /actuator/health/liveness` | public | Liveness probe |
+| `GET /actuator/health/readiness` | public | Readiness probe |
+
+No other actuator endpoints are exposed. The gateway (Phase 8) and Nginx (Phase 12) must not
+publish `/actuator/**` beyond health.
 
 ---
 

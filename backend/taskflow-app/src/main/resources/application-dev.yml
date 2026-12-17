@@ -1,0 +1,15 @@
+# Local development: MySQL from infrastructure/docker-compose.yml.
+# Values come from the repository-root .env (git-ignored), read when started
+# from backend/taskflow-app (e.g. ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev).
+
+spring:
+  config:
+    import: optional:file:../../.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3307}/${MYSQL_DATABASE:taskflow_db}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: ${MYSQL_USERNAME:taskflow_app}
+    password: ${MYSQL_PASSWORD}
+
+logging:
+  level:
+    com.taskflow: DEBUG

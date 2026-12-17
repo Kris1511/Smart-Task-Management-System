@@ -58,7 +58,7 @@ Use these technologies unless the repository or user explicitly changes the deci
 
 ### Backend
 - Java 21 (Java 17 is acceptable if required by the environment)
-- Spring Boot 3.x
+- Spring Boot 4.x (approved 2026-12-17: the 3.x line reached end of OSS support on 2026-06-30)
 - Spring Security
 - JWT access-token authentication
 - Spring Data JPA / Hibernate

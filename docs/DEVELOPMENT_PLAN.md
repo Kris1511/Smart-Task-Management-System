@@ -7,7 +7,15 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ (2026-12-17) · 2 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ (2026-12-17) · 3 next.
+
+Phase 2 notes:
+- Spring Boot **4.2.1** (approved instead of 3.x, which is end-of-life), Java 17, Maven Wrapper 3.10.2.
+- MySQL `8.4.13` pinned in both `infrastructure/docker-compose.yml` and the Testcontainers config.
+- The first persisted entity is `users` (auth module) — no HTTP endpoint for it until Phase 3 adds security.
+- MySQL check-constraint violations (error 3819) are not translated to `DataIntegrityViolationException` by
+  Spring's JDBC translator. JPA code cannot produce them for enums; revisit if a check constraint guards
+  free-form input.
 
 Phase 1 notes:
 - The frontend scaffold uses **oxlint** (create-vite default) instead of ESLint, and TypeScript 7.
@@ -43,7 +51,7 @@ Phase 1 notes:
 | Styling | Tailwind CSS (one approach only) | Fast to match the light, rounded TaskFlow reference |
 | Charts | Recharts | Donut (priority), bars (status), heatmap-style grid (activity) |
 | Frontend tests | Vitest + React Testing Library | SRS §13 |
-| Backend | Spring Boot 3.5.x, Java 17, Maven Wrapper | SRS §5 / CLAUDE.md §3 |
+| Backend | Spring Boot 4.2.x, Java 17, Maven Wrapper | SRS §5 asks for 3.x; 3.x is end-of-life since 2026-06-30, so 4.2 was approved |
 | Auth | Spring Security + JWT (HS256) via `spring-boot-starter-oauth2-resource-server` | Built-in JWT validation, no extra JWT library |
 | Passwords | BCrypt | SRS §9 |
 | Persistence | Spring Data JPA + **Flyway** migrations | CLAUDE.md §9: no Hibernate auto-update |

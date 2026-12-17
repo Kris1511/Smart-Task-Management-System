@@ -4,7 +4,7 @@ A web application for teams to create projects, assign and track tasks, monitor 
 and receive in-app notifications.
 
 - **Frontend:** React + Vite + TypeScript, React Router, TanStack Query, Tailwind CSS, Recharts
-- **Backend:** Java 17, Spring Boot 3.x, Spring Security + JWT, Spring Data JPA, Flyway
+- **Backend:** Java 17, Spring Boot 4.2, Spring Security + JWT, Spring Data JPA, Flyway
 - **Data:** MySQL 8, Redis
 - **Delivery:** Docker Compose, GitHub Actions, Nginx
 
@@ -17,8 +17,9 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 |---|---|
 | 0 — Discovery & plan | Done |
 | 1 — Frontend foundation | Done — shell, routes, UI kit, login UI, dashboard widgets (demo data only) |
-| 2 — Backend foundation | Next |
-| 3–12 | Not started |
+| 2 — Backend foundation | Done — Spring Boot app, MySQL + Flyway, error handling, health, test baseline |
+| 3 — Authentication & authorization | Next |
+| 4–12 | Not started |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -30,21 +31,61 @@ API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 | Java | 17+ |
 | Docker Desktop | Running, for MySQL / Redis |
 
-Maven is **not** required globally — the backend will ship a Maven Wrapper (`mvnw`).
+Maven is **not** required globally — the backend ships a Maven Wrapper (`mvnw`, downloads Maven 3.10 on first use).
 
 ## Local setup
 
-```bash
-# 1. Environment
-cp .env.example .env        # then edit the placeholders
+Run every command from the repository root unless stated otherwise.
 
-# 2. Frontend
+```bash
+# 1. Environment — copy, then replace every placeholder with a long random value
+cp .env.example .env
+
+# 2. Database (MySQL 8.4 in Docker, bound to 127.0.0.1:3307)
+docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mysql
+docker compose --env-file .env -f infrastructure/docker-compose.yml ps     # wait for "healthy"
+
+# 3. Backend (http://localhost:8080) — reads ../../.env, applies Flyway migrations on start
+cd backend/taskflow-app
+./mvnw spring-boot:run -Dspring-boot.run.profiles=dev        # Windows: mvnw.cmd ...
+
+# 4. Frontend (http://localhost:5173) — in a second terminal, from the repository root; proxies /api to the backend
 cd frontend
 npm install
-npm run dev                 # http://localhost:5173
+npm run dev
 ```
 
-Backend and infrastructure instructions will be added in Phase 2.
+Check the backend: `curl http://localhost:8080/actuator/health` → `{"status":"UP",...}`
+
+Stop the database with `docker compose --env-file .env -f infrastructure/docker-compose.yml down`
+(data is kept in the `taskflow_mysql_data` volume; **do not** add `-v` unless you want to delete it).
+
+## Backend
+
+| Command (in `backend/taskflow-app`) | Purpose |
+|---|---|
+| `./mvnw verify` | Compile and run all tests (needs Docker running — tests use Testcontainers MySQL) |
+| `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` | Run against the Docker MySQL from `.env` |
+| `./mvnw spring-boot:test-run` | Run against a throwaway Testcontainers MySQL (no `.env` needed) |
+
+Profiles: `dev` (local Docker MySQL, reads root `.env`), `prod` (every value from environment variables,
+no defaults). Tests use no profile; Testcontainers supplies the database.
+
+Structure — a modular monolith; each top-level package becomes its own service in Phase 8:
+
+```
+backend/taskflow-app/src/main/java/com/taskflow/
+├── common/          shared: error handling, correlation IDs, pagination, base entity, Clock
+├── auth/            users, roles (login + JWT in Phase 3)
+├── project/         Phase 4
+├── task/            Phase 5
+├── notification/    Phase 6
+└── dashboard/       Phase 6
+```
+
+Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
+(no cross-module foreign keys); the schema is owned by Flyway (`src/main/resources/db/migration`,
+file names prefixed with the module, e.g. `V1__auth_create_users.sql`); controllers return DTOs, never entities.
 
 ### Demo mode (until the backend exists)
 

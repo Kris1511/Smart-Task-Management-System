@@ -1,0 +1,46 @@
+# Shared configuration for every profile.
+# Profiles: dev (local Docker MySQL), prod (all values from environment).
+# Tests run with no profile and get their database from Testcontainers.
+
+spring:
+  application:
+    name: taskflow-app
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  jackson:
+    time-zone: UTC
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    # Adds the correlation ID (see CorrelationIdFilter) to every log line.
+    level: "%5p [%X{requestId:-}]"
