@@ -168,6 +168,112 @@ export interface DirectoryUser {
 }
 
 // ---------------------------------------------------------------------------
+// Tasks — /api/tasks
+// ---------------------------------------------------------------------------
+
+export const TASK_SORTS = ['dueAt', 'priority', 'status', 'title', 'createdAt', 'updatedAt'] as const
+export type TaskSortField = (typeof TASK_SORTS)[number]
+
+export interface ProjectSummary {
+  id: number
+  name: string
+}
+
+/** A task as seen by the current user. Timestamps are UTC ISO strings. */
+export interface Task {
+  id: number
+  project: ProjectSummary
+  title: string
+  description: string | null
+  status: TaskStatus
+  priority: TaskPriority
+  assignee: PersonRef | null
+  reporter: PersonRef
+  dueAt: string | null
+  /** Due in the past and not done — computed by the server. */
+  overdue: boolean
+  /** Set while the status is DONE. */
+  completedAt: string | null
+  createdAt: string
+  updatedAt: string
+  /** Tasks of an archived project are read-only. */
+  projectArchived: boolean
+  /** What the caller may do — decided by the server, which checks again on every write. */
+  canEdit: boolean
+  canChangeStatus: boolean
+  canComment: boolean
+}
+
+export interface TaskQuery {
+  q?: string
+  projectId?: number
+  status?: TaskStatus
+  priority?: TaskPriority
+  /** "me", "unassigned" or a user ID. */
+  assignee?: string
+  dueFrom?: string
+  dueTo?: string
+  overdue?: boolean
+  page: number
+  size: number
+  sort?: `${TaskSortField},${'asc' | 'desc'}`
+}
+
+/** Editable fields. A null assignee, description or due date clears it. */
+export interface TaskInput {
+  title: string
+  description: string | null
+  assigneeUserId: number | null
+  status: TaskStatus
+  priority: TaskPriority
+  dueAt: string | null
+}
+
+export interface CreateTaskInput extends TaskInput {
+  projectId: number
+}
+
+export interface TaskComment {
+  id: number
+  author: PersonRef
+  body: string
+  createdAt: string
+}
+
+export const TASK_EVENT_TYPES = [
+  'CREATED',
+  'DETAILS_CHANGED',
+  'STATUS_CHANGED',
+  'PRIORITY_CHANGED',
+  'ASSIGNEE_CHANGED',
+  'DUE_DATE_CHANGED',
+  'DELETED',
+] as const
+export type TaskEventType = (typeof TASK_EVENT_TYPES)[number]
+
+/**
+ * A history entry. Values: status / priority names, ISO instants (due date) or assignee names;
+ * null means "none".
+ */
+export interface TaskEvent {
+  id: number
+  type: TaskEventType
+  actor: PersonRef
+  oldValue: string | null
+  newValue: string | null
+  createdAt: string
+}
+
+/** Task counts of one project (`GET /api/tasks/progress`). */
+export interface ProjectProgress {
+  projectId: number
+  total: number
+  done: number
+  overdue: number
+  byStatus: Record<TaskStatus, number>
+}
+
+// ---------------------------------------------------------------------------
 // Dashboard — GET /api/dashboard/summary
 // ---------------------------------------------------------------------------
 

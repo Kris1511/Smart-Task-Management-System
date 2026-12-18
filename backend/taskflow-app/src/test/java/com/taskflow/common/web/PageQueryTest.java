@@ -3,6 +3,7 @@ package com.taskflow.common.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,17 @@ class PageQueryTest {
 		assertThatThrownBy(() -> PageQuery.of(-1, 10, null, SORTABLE, DEFAULT)).isInstanceOf(BadRequestException.class);
 		assertThatThrownBy(() -> PageQuery.of(0, 0, null, SORTABLE, DEFAULT)).isInstanceOf(BadRequestException.class);
 		assertThatThrownBy(() -> PageQuery.of(0, 101, null, SORTABLE, DEFAULT)).isInstanceOf(BadRequestException.class);
+	}
+
+	@Test
+	void mapsApiSortNamesToEntityProperties() {
+		Map<String, String> sortable = Map.of("priority", "priorityRank");
+
+		assertThat(PageQuery.of(0, 10, "priority,desc", sortable, DEFAULT).getSort())
+				.isEqualTo(Sort.by(Sort.Direction.DESC, "priorityRank").and(Sort.by("id")));
+		// Only the API name is accepted, not the internal property.
+		assertThatThrownBy(() -> PageQuery.of(0, 10, "priorityRank", sortable, DEFAULT))
+				.isInstanceOf(BadRequestException.class).hasMessage("Cannot sort by 'priorityRank'.");
 	}
 
 	@Test

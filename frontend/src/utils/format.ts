@@ -67,6 +67,31 @@ export function formatDateRange(start: string | null, end: string | null, locale
   return null
 }
 
+/** `YYYY-MM-DD` for a Date, in local time. */
+function toIsoDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/**
+ * Due dates are picked as calendar days and stored as instants: the end of that day in the user's
+ * timezone, so a task "due 31 Jan" is overdue only once 31 Jan is over where the user is.
+ */
+export function dueDateToInstant(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  return new Date(year, month - 1, day, 23, 59, 59).toISOString()
+}
+
+/** The local calendar day (`YYYY-MM-DD`) of a stored due instant — the inverse of `dueDateToInstant`. */
+export function instantToDueDate(iso: string): string {
+  return toIsoDate(new Date(iso))
+}
+
+/** Start of the local day `offsetDays` from today, as a UTC ISO instant (for due-date filters). */
+export function startOfLocalDay(offsetDays = 0, now: Date = new Date()): string {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays).toISOString()
+}
+
 /** 0.823 → "82%" */
 export function formatPercent(ratio: number, fractionDigits = 0): string {
   return `${(ratio * 100).toFixed(fractionDigits)}%`

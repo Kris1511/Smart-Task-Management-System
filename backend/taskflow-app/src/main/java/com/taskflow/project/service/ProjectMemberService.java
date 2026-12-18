@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,6 +18,7 @@ import com.taskflow.common.error.Exceptions.ConflictException;
 import com.taskflow.common.error.Exceptions.NotFoundException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.Role;
+import com.taskflow.project.api.ProjectMemberRemovedEvent;
 import com.taskflow.project.dto.ProjectDtos.AddMemberRequest;
 import com.taskflow.project.dto.ProjectDtos.MemberResponse;
 import com.taskflow.project.entity.ProjectMember;
@@ -34,13 +36,15 @@ public class ProjectMemberService {
 	private final ProjectMemberRepository members;
 	private final ProjectAccess access;
 	private final UserDirectory directory;
+	private final ApplicationEventPublisher events;
 	private final Clock clock;
 
 	public ProjectMemberService(ProjectMemberRepository members, ProjectAccess access, UserDirectory directory,
-			Clock clock) {
+			ApplicationEventPublisher events, Clock clock) {
 		this.members = members;
 		this.access = access;
 		this.directory = directory;
+		this.events = events;
 		this.clock = clock;
 	}
 
@@ -80,6 +84,7 @@ public class ProjectMemberService {
 		return toResponse(members.saveAndFlush(member), user);
 	}
 
+	/** Removes the member; listeners (the task module) unassign their unfinished tasks in the same transaction. */
 	@Transactional
 	public void remove(long projectId, long userId, CurrentUser actor) {
 		access.manage(projectId, actor, false);
@@ -88,6 +93,7 @@ public class ProjectMemberService {
 			throw new BadRequestException("The project owner cannot be removed.");
 		}
 		members.delete(member);
+		events.publishEvent(new ProjectMemberRemovedEvent(projectId, userId, actor.id()));
 	}
 
 	/** OWNER is set only at creation; MANAGER requires an account that may manage projects. */

@@ -15,6 +15,7 @@ import { formatDate, formatDateRange, formatDateTime, PROJECT_ROLE_LABELS, ROLE_
 import { AddMemberDialog } from './AddMemberDialog'
 import { ProjectFormDialog } from './ProjectFormDialog'
 import { ProjectStatusBadge } from './ProjectStatusBadge'
+import { ProjectTasksCard } from './ProjectTasksCard'
 import {
   useArchiveProject,
   useChangeMemberRole,
@@ -50,6 +51,7 @@ export function ProjectDetailPage() {
         <ProjectOverview project={project.data} />
         <MembersCard project={project.data} onNotice={setNotice} />
       </div>
+      <ProjectTasksCard project={project.data} />
     </>
   )
 }
@@ -332,7 +334,7 @@ function MembersCard({ project, onNotice }: { project: Project; onNotice: (messa
       <ConfirmDialog
         open={removing !== null}
         title={`Remove ${removing?.fullName ?? ''}?`}
-        message="They will lose access to this project. You can add them again later."
+        message="They will lose access to this project, and their unfinished tasks in it become unassigned. You can add them again later."
         confirmLabel="Remove"
         destructive
         loading={remove.isPending}

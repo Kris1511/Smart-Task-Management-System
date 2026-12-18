@@ -1,7 +1,7 @@
 import { Archive, FolderPlus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { PROJECT_STATUSES, type Project, type ProjectQuery, type ProjectStatus } from '../../api/types'
+import { PROJECT_STATUSES, type Project, type ProjectProgress, type ProjectQuery, type ProjectStatus } from '../../api/types'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -12,6 +12,8 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { formatDateRange, PROJECT_ROLE_LABELS, PROJECT_STATUS_LABELS } from '../../utils/format'
 import { useAuth } from '../auth/AuthContext'
+import { useProjectProgress } from '../tasks/queries'
+import { ProgressBar } from './ProgressBar'
 import { ProjectFormDialog } from './ProjectFormDialog'
 import { ProjectStatusBadge } from './ProjectStatusBadge'
 import { useProjects } from './queries'
@@ -25,7 +27,8 @@ const SORT_OPTIONS: Array<{ value: NonNullable<ProjectQuery['sort']>; label: str
   { value: 'createdAt,desc', label: 'Newest first' },
 ]
 
-const columns: Column<Project>[] = [
+function buildColumns(progress: Map<number, ProjectProgress> | undefined): Column<Project>[] {
+  return [
   {
     key: 'name',
     header: 'Project',
@@ -45,6 +48,17 @@ const columns: Column<Project>[] = [
     render: (project) => <span className="whitespace-nowrap">{project.owner.fullName}</span>,
   },
   { key: 'members', header: 'Members', align: 'right', numeric: true, render: (project) => project.memberCount },
+  {
+    key: 'progress',
+    header: 'Progress',
+    className: 'hidden sm:table-cell',
+    render: (project) => {
+      const p = progress?.get(project.id)
+      if (!progress) return <span className="text-ink-subtle">…</span>
+      if (!p) return <span className="text-ink-subtle">—</span>
+      return <ProgressBar done={p.done} total={p.total} compact />
+    },
+  },
   {
     key: 'status',
     header: 'Status',
@@ -70,7 +84,8 @@ const columns: Column<Project>[] = [
     className: 'hidden xl:table-cell',
     render: (project) => (project.myRole ? PROJECT_ROLE_LABELS[project.myRole] : <span className="text-ink-subtle">Admin</span>),
   },
-]
+  ]
+}
 
 /** FR-03: projects the user owns or belongs to (every project for admins). */
 export function ProjectsPage() {
@@ -94,6 +109,12 @@ export function ProjectsPage() {
     size: PAGE_SIZE,
     sort,
   })
+
+  const ids = projects.data?.content.map((p) => p.id) ?? []
+  const progress = useProjectProgress(ids)
+  const progressById = progress.data ? new Map(progress.data.map((p) => [p.projectId, p])) : undefined
+  // On a progress error the column shows "—"; the list itself stays usable.
+  const columns = buildColumns(progress.isError ? new Map() : progressById)
 
   const filter = <T,>(setter: (value: T) => void) => (value: T) => {
     setter(value)

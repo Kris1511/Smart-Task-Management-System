@@ -246,7 +246,7 @@ Project object:
 
 `startDate` / `endDate` are calendar dates (`YYYY-MM-DD`, no time zone). `myRole` is null for an admin who
 is not a member. `canManage` is computed by the server; the UI uses it only to show or hide controls.
-Task progress is added with tasks in Phase 5.
+Task progress comes from the task module: `GET /api/tasks/progress` (below).
 
 ### `POST /api/projects` · ADMIN, PROJECT_MANAGER
 
@@ -305,6 +305,122 @@ Array, owner first, then managers, then members by name:
 ### `DELETE /api/projects/{projectId}/members/{userId}` · manage
 
 204. 400 for the owner; 404 if not a member. The removed user immediately loses access to the project.
+
+---
+The removed member's **unfinished** tasks in that project become unassigned (recorded in each task's
+history, with the remover as actor); their DONE tasks keep them as assignee.
+
+---
+
+## Tasks (implemented — Phase 5)
+
+Access follows the task's project (the same rules as the project endpoints):
+
+| Who | View task, comments, history; comment | Change status | Create, edit, assign, delete |
+|---|---|---|---|
+| ADMIN | every task | yes | yes |
+| PROJECT_MANAGER with project role OWNER or MANAGER | yes | yes | yes |
+| The task's assignee | yes | **yes** | **403** |
+| Any other member | yes | **403** | **403** |
+| Not a member of the project | **404** | **404** | **404** |
+
+Tasks of an **archived** project are read-only: every write (including comments) returns **409**. They
+are left out of `GET /api/tasks` unless the request filters by that `projectId`.
+
+An assignee must be an **active member** of the task's project (400 otherwise). Deleting is a soft delete:
+the task disappears from every endpoint (404) but its row and history are kept.
+
+Task object:
+
+```json
+{
+  "id": 41,
+  "project": { "id": 7, "name": "Website relaunch" },
+  "title": "Build login page", "description": "Form, validation and API call",
+  "status": "IN_PROGRESS", "priority": "HIGH",
+  "assignee": { "id": 12, "fullName": "Nila Shah" },
+  "reporter": { "id": 3, "fullName": "Ravi Kumar" },
+  "dueAt": "2027-01-15T18:29:59Z", "overdue": false, "completedAt": null,
+  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T09:10:00Z",
+  "projectArchived": false,
+  "canEdit": true, "canChangeStatus": true, "canComment": true
+}
+```
+
+- `assignee` is null when unassigned. `dueAt` is a UTC instant; the web app stores the **end of the
+  chosen day in the user's timezone** and shows it as that day.
+- `overdue`: `dueAt` in the past and status not `DONE`. `completedAt` is set exactly while the status is
+  `DONE` (cleared on reopening).
+- `can*` flags are computed by the server for the caller; the UI uses them only to show controls.
+
+### `POST /api/tasks` · project managers of that project, ADMIN
+
+```json
+{ "projectId": 7, "title": "Build login page", "description": "…", "assigneeUserId": 12,
+  "status": "TODO", "priority": "HIGH", "dueAt": "2027-01-15T18:29:59Z" }
+```
+
+`projectId` and `title` (1–200 chars) are required; `description` ≤ 5000; `status` defaults to `TODO`,
+`priority` to `MEDIUM`. 201 with `Location` and the task; the caller is the reporter. 404 if the project is
+not visible, 403 for members who cannot manage it, 409 if it is archived, 400 for an ineligible assignee.
+
+### `GET /api/tasks`
+
+Query (all optional): `q` (title contains), `projectId`, `status`, `priority`,
+`assignee` = `me` | `unassigned` | user ID, `dueFrom` / `dueTo` (ISO instants, `dueFrom ≤ dueAt < dueTo`),
+`overdue=true`, `page`, `size` (1–100), `sort` = `dueAt|priority|status|title|createdAt|updatedAt` with
+`,asc|desc`. Default sort: `dueAt` ascending, then priority (most urgent first). Tasks without a due date
+always sort last. `priority` sorts by severity (LOW → URGENT) and `status` in workflow order
+(TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED). A `projectId` the caller cannot see is **404**.
+
+### `GET /api/tasks/{taskId}`
+
+200 task; 404 if unknown, deleted or not visible.
+
+### `PUT /api/tasks/{taskId}` · manage
+
+Full replacement of `title`, `description`, `assigneeUserId`, `status` (required), `priority` (required),
+`dueAt`; null clears an optional field. 200 task. Each changed field adds a history entry.
+
+### `PATCH /api/tasks/{taskId}/status` · assignee or manage
+
+`{ "status": "IN_REVIEW" }` → 200 task. Setting the current status again changes nothing.
+
+### `DELETE /api/tasks/{taskId}` · manage
+
+Soft delete. 204; afterwards 404.
+
+### `GET /api/tasks/{taskId}/comments` · view
+
+Oldest first: `[{ "id": 5, "author": { "id": 12, "fullName": "Nila Shah" }, "body": "Started", "createdAt": "…" }]`
+
+### `POST /api/tasks/{taskId}/comments` · view (409 if the project is archived)
+
+`{ "body": "Started on the form" }` (1–2000 chars, trimmed) → 201 with `Location` and the comment.
+
+### `GET /api/tasks/{taskId}/history` · view
+
+Oldest first:
+
+```json
+[{ "id": 9, "type": "STATUS_CHANGED", "actor": { "id": 12, "fullName": "Nila Shah" },
+   "oldValue": "TODO", "newValue": "IN_PROGRESS", "createdAt": "…" }]
+```
+
+`type`: `CREATED`, `DETAILS_CHANGED` (title/description; no values), `STATUS_CHANGED`, `PRIORITY_CHANGED`,
+`ASSIGNEE_CHANGED` (values are **names**, null = unassigned), `DUE_DATE_CHANGED` (ISO instants, null = none),
+`DELETED`.
+
+### `GET /api/tasks/progress?projectIds=1,2,3`
+
+1–100 project IDs (400 otherwise). Returns, in the requested order, only the projects the caller can see:
+
+```json
+[{ "projectId": 7, "total": 12, "done": 5, "overdue": 2,
+   "byStatus": { "TODO": 3, "IN_PROGRESS": 2, "IN_REVIEW": 1, "DONE": 5, "BLOCKED": 1 } }]
+```
+
+Deleted tasks are not counted.
 
 ---
 

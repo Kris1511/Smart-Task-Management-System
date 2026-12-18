@@ -13,9 +13,10 @@ import {
   restoreProject,
   updateProject,
 } from '../../api/projects'
+import { getProjectProgress, listTasks } from '../../api/tasks'
 import type { ProjectMember } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
-import { testProject } from '../../test/fixtures'
+import { testProject, testTask } from '../../test/fixtures'
 
 vi.mock('../../api/projects', () => ({
   listProjects: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('../../api/projects', () => ({
   removeProjectMember: vi.fn(),
 }))
 vi.mock('../../api/directory', () => ({ searchDirectory: vi.fn() }))
+vi.mock('../../api/tasks', () => ({ listTasks: vi.fn(), getProjectProgress: vi.fn() }))
 
 function member(userId: number, fullName: string, overrides: Partial<ProjectMember> = {}): ProjectMember {
   return {
@@ -52,6 +54,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getProject).mockResolvedValue(PROJECT)
   vi.mocked(listProjectMembers).mockResolvedValue([OWNER, NILA])
+  vi.mocked(listTasks).mockResolvedValue({ content: [], page: 0, size: 5, totalElements: 0, totalPages: 0 })
+  vi.mocked(getProjectProgress).mockResolvedValue([
+    { projectId: 7, total: 0, done: 0, overdue: 0, byStatus: { TODO: 0, IN_PROGRESS: 0, IN_REVIEW: 0, DONE: 0, BLOCKED: 0 } },
+  ])
 })
 
 async function openProject(role: 'PROJECT_MANAGER' | 'EMPLOYEE' | 'ADMIN' = 'PROJECT_MANAGER') {
@@ -61,6 +67,30 @@ async function openProject(role: 'PROJECT_MANAGER' | 'EMPLOYEE' | 'ADMIN' = 'PRO
 }
 
 describe('ProjectDetailPage', () => {
+  it("summarises the project's tasks and links to the full list", async () => {
+    vi.mocked(getProjectProgress).mockResolvedValue([
+      { projectId: 7, total: 4, done: 1, overdue: 2, byStatus: { TODO: 2, IN_PROGRESS: 1, IN_REVIEW: 0, DONE: 1, BLOCKED: 0 } },
+    ])
+    vi.mocked(listTasks).mockResolvedValue({
+      content: [testTask(40, { title: 'Design hero section', overdue: true, dueAt: '2026-12-01T18:29:59Z' })],
+      page: 0,
+      size: 5,
+      totalElements: 4,
+      totalPages: 1,
+    })
+    vi.mocked(getProject).mockResolvedValue({ ...PROJECT, canManage: false, myRole: 'MEMBER' })
+    renderApp('/projects/7', 'EMPLOYEE')
+    const card = await screen.findByRole('region', { name: 'Tasks' })
+
+    expect(await within(card).findByText('25% · 1/4 done')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'Design hero section' })).toHaveAttribute('href', '/tasks/40')
+    expect(within(card).getByRole('link', { name: /2 overdue tasks/i })).toHaveAttribute('href', '/tasks?projectId=7&due=overdue')
+    expect(within(card).getByRole('link', { name: 'View all tasks' })).toHaveAttribute('href', '/tasks?projectId=7')
+    expect(listTasks).toHaveBeenCalledWith({ projectId: 7, page: 0, size: 5, sort: 'dueAt,asc' })
+    // Members who cannot manage the project get no "New task" (the server would refuse anyway).
+    expect(within(card).queryByRole('button', { name: /new task/i })).not.toBeInTheDocument()
+  })
+
   it('shows the overview and members', async () => {
     const table = await openProject()
 

@@ -1,0 +1,120 @@
+package com.taskflow.task.web;
+
+import java.net.URI;
+import java.time.Instant;
+import java.util.List;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.taskflow.common.security.CurrentUser;
+import com.taskflow.common.web.PageResponse;
+import com.taskflow.task.dto.TaskDtos.AddCommentRequest;
+import com.taskflow.task.dto.TaskDtos.CommentResponse;
+import com.taskflow.task.dto.TaskDtos.CreateTaskRequest;
+import com.taskflow.task.dto.TaskDtos.ProjectProgress;
+import com.taskflow.task.dto.TaskDtos.TaskEventResponse;
+import com.taskflow.task.dto.TaskDtos.TaskResponse;
+import com.taskflow.task.dto.TaskDtos.UpdateStatusRequest;
+import com.taskflow.task.dto.TaskDtos.UpdateTaskRequest;
+import com.taskflow.task.entity.TaskPriority;
+import com.taskflow.task.entity.TaskStatus;
+import com.taskflow.task.service.TaskActivityService;
+import com.taskflow.task.service.TaskService;
+import com.taskflow.task.service.TaskService.TaskFilter;
+
+import jakarta.validation.Valid;
+
+/** /api/tasks — FR-08 (tasks), FR-09 (status, comments), FR-11 (filters). Every rule is enforced in the services. */
+@RestController
+@RequestMapping("/api/tasks")
+public class TaskController {
+
+	private final TaskService tasks;
+	private final TaskActivityService activity;
+
+	public TaskController(TaskService tasks, TaskActivityService activity) {
+		this.tasks = tasks;
+		this.activity = activity;
+	}
+
+	@PostMapping
+	public ResponseEntity<TaskResponse> create(@Valid @RequestBody CreateTaskRequest request, CurrentUser actor) {
+		TaskResponse created = tasks.create(request, actor);
+		return ResponseEntity.created(URI.create("/api/tasks/" + created.id())).body(created);
+	}
+
+	@GetMapping
+	public PageResponse<TaskResponse> list(
+			@RequestParam(required = false) String q,
+			@RequestParam(required = false) Long projectId,
+			@RequestParam(required = false) TaskStatus status,
+			@RequestParam(required = false) TaskPriority priority,
+			@RequestParam(required = false) String assignee,
+			@RequestParam(required = false) Instant dueFrom,
+			@RequestParam(required = false) Instant dueTo,
+			@RequestParam(defaultValue = "false") boolean overdue,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "20") int size,
+			@RequestParam(required = false) String sort,
+			CurrentUser actor) {
+		TaskFilter filter = new TaskFilter(q, projectId, status, priority, assignee, dueFrom, dueTo, overdue);
+		return tasks.search(filter, page, size, sort, actor);
+	}
+
+	/** Task counts per project, e.g. {@code ?projectIds=1,2,3}. Projects the caller cannot see are left out. */
+	@GetMapping("/progress")
+	public List<ProjectProgress> progress(@RequestParam List<Long> projectIds, CurrentUser actor) {
+		return activity.progress(projectIds, actor);
+	}
+
+	@GetMapping("/{taskId}")
+	public TaskResponse get(@PathVariable long taskId, CurrentUser actor) {
+		return tasks.get(taskId, actor);
+	}
+
+	@PutMapping("/{taskId}")
+	public TaskResponse update(@PathVariable long taskId, @Valid @RequestBody UpdateTaskRequest request,
+			CurrentUser actor) {
+		return tasks.update(taskId, request, actor);
+	}
+
+	@PatchMapping("/{taskId}/status")
+	public TaskResponse changeStatus(@PathVariable long taskId, @Valid @RequestBody UpdateStatusRequest request,
+			CurrentUser actor) {
+		return tasks.changeStatus(taskId, request.status(), actor);
+	}
+
+	/** Deletes (soft) the task. */
+	@DeleteMapping("/{taskId}")
+	public ResponseEntity<Void> delete(@PathVariable long taskId, CurrentUser actor) {
+		tasks.delete(taskId, actor);
+		return ResponseEntity.noContent().build();
+	}
+
+	@GetMapping("/{taskId}/comments")
+	public List<CommentResponse> comments(@PathVariable long taskId, CurrentUser actor) {
+		return activity.comments(taskId, actor);
+	}
+
+	@PostMapping("/{taskId}/comments")
+	public ResponseEntity<CommentResponse> addComment(@PathVariable long taskId,
+			@Valid @RequestBody AddCommentRequest request, CurrentUser actor) {
+		CommentResponse created = activity.addComment(taskId, request.body(), actor);
+		return ResponseEntity.created(URI.create("/api/tasks/" + taskId + "/comments/" + created.id())).body(created);
+	}
+
+	@GetMapping("/{taskId}/history")
+	public List<TaskEventResponse> history(@PathVariable long taskId, CurrentUser actor) {
+		return activity.history(taskId, actor);
+	}
+}

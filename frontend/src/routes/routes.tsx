@@ -11,7 +11,7 @@ import { ProjectDetailPage } from '../features/projects/ProjectDetailPage'
 import { ProjectsPage } from '../features/projects/ProjectsPage'
 import { ReportsPage } from '../features/reports/ReportsPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { MyTasksPage, TaskDetailPage, TasksPage } from '../features/tasks/TaskPages'
+import { LazyTaskDetailPage, LazyTasksPage } from '../features/tasks/LazyTaskPages'
 import { TeamPage } from '../features/team/TeamPage'
 import { AppLayout } from '../layouts/AppLayout'
 import { NotFoundPage } from './ErrorPages'
@@ -28,9 +28,9 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
           { path: 'dashboard', element: <LazyDashboardPage /> },
-          { path: 'tasks', element: <TasksPage /> },
-          { path: 'tasks/my', element: <MyTasksPage /> },
-          { path: 'tasks/:taskId', element: <TaskDetailPage /> },
+          { path: 'tasks', element: <LazyTasksPage /> },
+          { path: 'tasks/my', element: <LazyTasksPage mine /> },
+          { path: 'tasks/:taskId', element: <LazyTaskDetailPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/:projectId', element: <ProjectDetailPage /> },
           { path: 'analytics', element: <AnalyticsPage /> },

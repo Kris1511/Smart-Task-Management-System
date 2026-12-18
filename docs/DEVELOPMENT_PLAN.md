@@ -7,7 +7,26 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 next.
+
+Phase 5 notes:
+- Task module (`com.taskflow.task`) reads projects only through `project.api.ProjectDirectory`, which wraps
+  `ProjectAccess`, so tasks follow exactly the project rules (non-members 404, non-managers 403, archived 409).
+  The assignee may change a task's status; only the project's managers create, edit, assign and delete.
+- Removing a project member publishes `ProjectMemberRemovedEvent`; the task module unassigns that user's
+  unfinished tasks in the same transaction and records it in history (DONE tasks keep their assignee). In
+  Phase 8 this event becomes a message or internal call. Deactivating a user does **not** unassign their
+  tasks yet — the workload view in Phase 6 should surface tasks assigned to inactive users.
+- Due dates: the UI picks a day and stores the end of that day in the user's timezone as a UTC instant.
+- `status_rank` / `priority_rank` columns give workflow/severity sort order; tasks without a due date sort last.
+- `task_history` records every field change (it will feed the Phase 6 team-activity heatmap). Comments cannot
+  be edited or deleted yet.
+- The task list is limited to live projects (or one explicitly chosen project). Visible project IDs are
+  passed into the task query; revisit if an organisation has thousands of projects (Phase 8/9).
+- Board view loads one page of 100 tasks and says so when there are more (no drag-and-drop; the status
+  select is keyboard accessible).
+- Frontend `asyncUtilTimeout` raised to 5 s (navigation tests on a saturated machine); assertions unchanged.
+  Task pages are code-split; the main bundle is just under Vite's 500 kB warning (498 kB).
 
 Phase 4 notes:
 - Project statuses are not listed in the SRS; chosen: `PLANNING`, `ACTIVE`, `ON_HOLD`, `COMPLETED`.

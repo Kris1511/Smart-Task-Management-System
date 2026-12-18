@@ -4,12 +4,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { logout } from '../api/auth'
 import { fetchDashboardSummary } from '../api/dashboard'
 import { listProjects } from '../api/projects'
+import { getTask, listTaskComments, listTaskHistory, listTasks } from '../api/tasks'
 import { listUsers } from '../api/users'
+import { testTask } from '../test/fixtures'
 import { renderApp } from '../test/renderApp'
 
 vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
 vi.mock('../api/users', () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), resetUserPassword: vi.fn() }))
 vi.mock('../api/projects', () => ({ listProjects: vi.fn(), getProject: vi.fn(), listProjectMembers: vi.fn() }))
+vi.mock('../api/tasks', () => ({
+  listTasks: vi.fn(),
+  getTask: vi.fn(),
+  listTaskComments: vi.fn(),
+  listTaskHistory: vi.fn(),
+  getProjectProgress: vi.fn(),
+}))
 vi.mock('../api/auth', () => ({ login: vi.fn(), logout: vi.fn(), refreshSession: vi.fn() }))
 
 beforeEach(() => {
@@ -18,6 +27,10 @@ beforeEach(() => {
   vi.mocked(fetchDashboardSummary).mockReturnValue(new Promise(() => {}))
   vi.mocked(listUsers).mockReturnValue(new Promise(() => {}))
   vi.mocked(listProjects).mockReturnValue(new Promise(() => {}))
+  vi.mocked(listTasks).mockReturnValue(new Promise(() => {}))
+  vi.mocked(getTask).mockResolvedValue(testTask(7, { title: 'Fix the login bug' }))
+  vi.mocked(listTaskComments).mockReturnValue(new Promise(() => {}))
+  vi.mocked(listTaskHistory).mockReturnValue(new Promise(() => {}))
   vi.mocked(logout).mockResolvedValue(undefined)
 })
 
@@ -62,7 +75,7 @@ describe('navigation', () => {
   it.each([
     ['/tasks', /^tasks$/i],
     ['/tasks/my', /my tasks/i],
-    ['/tasks/7', /task #7/i],
+    ['/tasks/7', /fix the login bug/i],
     ['/projects', /^projects$/i],
     ['/analytics', /analytics/i],
     ['/calendar', /calendar/i],

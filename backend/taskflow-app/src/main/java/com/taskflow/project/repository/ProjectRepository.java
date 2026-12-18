@@ -1,5 +1,7 @@
 package com.taskflow.project.repository;
 
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,4 +28,14 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 			""")
 	Page<Project> search(@Param("pattern") String pattern, @Param("status") ProjectStatus status,
 			@Param("archived") boolean archived, @Param("memberUserId") Long memberUserId, Pageable pageable);
+
+	@Query("select p.id from Project p where p.deletedAt is null")
+	List<Long> findLiveIds();
+
+	@Query("""
+			select p.id from Project p
+			where p.deletedAt is null
+			  and exists (select 1 from ProjectMember m where m.projectId = p.id and m.userId = :userId)
+			""")
+	List<Long> findLiveIdsForMember(@Param("userId") long userId);
 }

@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import { createProject, listProjects } from '../../api/projects'
+import { getProjectProgress } from '../../api/tasks'
 import type { Page, Project } from '../../api/types'
 import { testProject } from '../../test/fixtures'
 import { renderApp } from '../../test/renderApp'
 
+vi.mock('../../api/tasks', () => ({ getProjectProgress: vi.fn() }))
 vi.mock('../../api/projects', () => ({
   listProjects: vi.fn(),
   createProject: vi.fn(),
@@ -31,6 +33,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(listProjects).mockResolvedValue(page([WEBSITE, MOBILE]))
   vi.mocked(createProject).mockReset()
+  vi.mocked(getProjectProgress).mockResolvedValue([
+    { projectId: 1, total: 8, done: 6, overdue: 1, byStatus: { TODO: 1, IN_PROGRESS: 1, IN_REVIEW: 0, DONE: 6, BLOCKED: 0 } },
+    { projectId: 2, total: 0, done: 0, overdue: 0, byStatus: { TODO: 0, IN_PROGRESS: 0, IN_REVIEW: 0, DONE: 0, BLOCKED: 0 } },
+  ])
 })
 
 describe('ProjectsPage', () => {
@@ -46,6 +52,16 @@ describe('ProjectsPage', () => {
     expect(within(row).getByText(/2027/)).toBeInTheDocument()
     expect(within(table).getByRole('row', { name: /mobile app/i })).toHaveTextContent('On hold')
     expect(listProjects).toHaveBeenCalledWith({ page: 0, size: 20, sort: 'updatedAt,desc' })
+  })
+
+  it('shows task progress for the projects on the page', async () => {
+    renderApp('/projects', 'EMPLOYEE')
+    const table = await screen.findByRole('table', { name: 'Projects' })
+    const website = within(table).getByRole('row', { name: /website relaunch/i })
+    expect(await within(website).findByRole('progressbar', { name: 'Tasks done' })).toHaveAttribute('aria-valuenow', '75')
+    expect(within(website).getByText('75% · 6/8 done')).toBeInTheDocument()
+    expect(within(within(table).getByRole('row', { name: /mobile app/i })).getByText('No tasks')).toBeInTheDocument()
+    expect(getProjectProgress).toHaveBeenCalledWith([1, 2])
   })
 
   it('offers "New project" to managers and admins but not employees', async () => {

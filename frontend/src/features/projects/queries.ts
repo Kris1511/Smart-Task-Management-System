@@ -13,6 +13,7 @@ import {
   updateProject,
 } from '../../api/projects'
 import type { ProjectInput, ProjectQuery, ProjectRole } from '../../api/types'
+import { tasksKey } from '../tasks/queries'
 
 /** Every project query lives under this key, so one invalidation refreshes lists, details and members. */
 export const projectsKey = ['projects'] as const
@@ -34,15 +35,24 @@ export function useProject(id: number) {
   })
 }
 
-export function useProjectMembers(id: number) {
-  return useQuery({ queryKey: [...projectsKey, 'members', id], queryFn: () => listProjectMembers(id) })
+export function useProjectMembers(id: number, enabled = true) {
+  return useQuery({
+    queryKey: [...projectsKey, 'members', id],
+    queryFn: () => listProjectMembers(id),
+    enabled: enabled && Number.isInteger(id) && id > 0,
+  })
 }
 
 function useProjectMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
+    // Project changes affect tasks too: archiving makes them read-only, removing a member unassigns them.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: projectsKey }),
+        queryClient.invalidateQueries({ queryKey: tasksKey }),
+      ]),
   })
 }
 

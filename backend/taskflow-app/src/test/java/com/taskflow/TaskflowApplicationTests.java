@@ -40,8 +40,8 @@ class TaskflowApplicationTests {
 	@Test
 	void flywayMigrationsAreApplied() {
 		Integer applied = jdbc.queryForObject(
-				"SELECT COUNT(*) FROM flyway_schema_history WHERE success = TRUE AND version IN ('1', '2', '3')", Integer.class);
-		assertThat(applied).isEqualTo(3);
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE success = TRUE AND version IN ('1', '2', '3', '4')", Integer.class);
+		assertThat(applied).isEqualTo(4);
 	}
 
 	@Test

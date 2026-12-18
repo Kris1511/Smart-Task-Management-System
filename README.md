@@ -20,8 +20,9 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 | 2 — Backend foundation | Done — Spring Boot app, MySQL + Flyway, error handling, health, test baseline |
 | 3 — Authentication & authorization | Done — login, JWT + rotating refresh cookie, rate limiting, roles, user management |
 | 4 — Projects & membership | Done — project CRUD + archive/restore, membership with project roles, people picker |
-| 5 — Tasks & workflow | Next |
-| 6–12 | Not started |
+| 5 — Tasks & workflow | Done — task CRUD, assignment, status workflow, comments, history, list/board, filters, project progress |
+| 6 — Dashboard & notifications | Next |
+| 7–12 | Not started |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -93,8 +94,8 @@ backend/taskflow-app/src/main/java/com/taskflow/
 ├── common/          shared: error handling, correlation IDs, pagination, base entity, Clock,
 │                    security/ (JWT, SecurityConfig, CurrentUser, Role)
 ├── auth/            users, login, refresh tokens, rate limiting, user administration
-├── project/         projects, members, access rules (ProjectAccess)
-├── task/            Phase 5
+├── project/         projects, members, access rules (ProjectAccess); api/ = ProjectDirectory for other modules
+├── task/            tasks, comments, history, progress; reads projects only via project.api
 ├── notification/    Phase 6
 └── dashboard/       Phase 6
 ```
@@ -120,7 +121,7 @@ fictional sample data; a banner marks every page. Demo code is compiled out of p
 deleted once the real APIs exist (Phase 6).
 
 Demo state (including users you add) lives in memory, so a full page reload signs you out of demo mode.
-Demo mode covers the dashboard and user management only; Projects need the real backend.
+Demo mode covers the dashboard and user management only; Projects and Tasks need the real backend.
 
 ## Frontend scripts
 
