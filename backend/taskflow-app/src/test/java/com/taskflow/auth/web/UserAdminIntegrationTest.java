@@ -80,6 +80,20 @@ class UserAdminIntegrationTest extends IntegrationTestSupport {
 	}
 
 	@Test
+	void searchAlsoMatchesJobTitle() throws Exception {
+		String auth = bearer(createUser(Role.ADMIN));
+		User target = createUser(Role.EMPLOYEE);
+		String title = "Title-" + System.nanoTime();
+		target.setJobTitle(title + " Analyst");
+		users.saveAndFlush(target);
+
+		mvc.perform(get("/api/users").param("q", title.toUpperCase()).header(HttpHeaders.AUTHORIZATION, auth))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(1))
+				.andExpect(jsonPath("$.content[0].id").value(target.getId()));
+	}
+
+	@Test
 	void likeWildcardsInSearchAreMatchedLiterally() throws Exception {
 		String auth = bearer(createUser(Role.ADMIN));
 

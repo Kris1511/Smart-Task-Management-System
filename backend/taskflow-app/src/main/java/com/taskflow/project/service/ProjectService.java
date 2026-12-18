@@ -1,0 +1,165 @@
+package com.taskflow.project.service;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.taskflow.auth.api.UserDirectory;
+import com.taskflow.auth.api.UserSummary;
+import com.taskflow.common.error.Exceptions.BadRequestException;
+import com.taskflow.common.error.Exceptions.ForbiddenException;
+import com.taskflow.common.security.CurrentUser;
+import com.taskflow.common.security.Role;
+import com.taskflow.common.web.PageQuery;
+import com.taskflow.common.web.PageResponse;
+import com.taskflow.project.dto.ProjectDtos.CreateProjectRequest;
+import com.taskflow.project.dto.ProjectDtos.PersonRef;
+import com.taskflow.project.dto.ProjectDtos.ProjectResponse;
+import com.taskflow.project.dto.ProjectDtos.UpdateProjectRequest;
+import com.taskflow.project.entity.Project;
+import com.taskflow.project.entity.ProjectMember;
+import com.taskflow.project.entity.ProjectRole;
+import com.taskflow.project.entity.ProjectStatus;
+import com.taskflow.project.repository.ProjectMemberRepository;
+import com.taskflow.project.repository.ProjectRepository;
+import com.taskflow.project.service.ProjectAccess.Access;
+
+/** Project create / list / view / edit / archive / restore (FR-03). Access rules live in {@link ProjectAccess}. */
+@Service
+public class ProjectService {
+
+	private static final Set<String> SORTABLE = Set.of("name", "status", "startDate", "endDate", "createdAt", "updatedAt");
+	private static final Sort DEFAULT_SORT = Sort.by(Sort.Direction.DESC, "updatedAt");
+
+	private final ProjectRepository projects;
+	private final ProjectMemberRepository members;
+	private final ProjectAccess access;
+	private final UserDirectory directory;
+	private final Clock clock;
+
+	public ProjectService(ProjectRepository projects, ProjectMemberRepository members, ProjectAccess access,
+			UserDirectory directory, Clock clock) {
+		this.projects = projects;
+		this.members = members;
+		this.access = access;
+		this.directory = directory;
+		this.clock = clock;
+	}
+
+	/** The creator becomes the owner and first member. */
+	@Transactional
+	public ProjectResponse create(CreateProjectRequest request, CurrentUser actor) {
+		if (!actor.hasAnyRole(Role.ADMIN, Role.PROJECT_MANAGER)) {
+			throw new ForbiddenException("Only project managers and administrators can create projects.");
+		}
+		checkDates(request.startDate(), request.endDate());
+		Project project = new Project(request.name().trim(), actor.id(),
+				request.status() == null ? ProjectStatus.ACTIVE : request.status());
+		project.setDescription(blankToNull(request.description()));
+		project.setDates(request.startDate(), request.endDate());
+		projects.saveAndFlush(project);
+		ProjectMember owner = members.save(new ProjectMember(project.getId(), actor.id(), ProjectRole.OWNER, now()));
+		return toResponses(List.of(project), actor, Map.of(project.getId(), owner)).get(0);
+	}
+
+	/** Administrators see every project; everyone else only projects they are a member of. */
+	@Transactional(readOnly = true)
+	public PageResponse<ProjectResponse> search(String query, ProjectStatus status, boolean archived, int page, int size,
+			String sort, CurrentUser actor) {
+		Page<Project> result = projects.search(PageQuery.likePattern(query), status, archived,
+				actor.isAdmin() ? null : actor.id(), PageQuery.of(page, size, sort, SORTABLE, DEFAULT_SORT));
+		List<Long> ids = result.getContent().stream().map(Project::getId).toList();
+		Map<Long, ProjectMember> mine = ids.isEmpty() ? Map.of()
+				: members.findByUserIdAndProjectIdIn(actor.id(), ids).stream()
+						.collect(Collectors.toMap(ProjectMember::getProjectId, Function.identity()));
+		List<ProjectResponse> content = toResponses(result.getContent(), actor, mine);
+		return new PageResponse<>(content, result.getNumber(), result.getSize(), result.getTotalElements(),
+				result.getTotalPages());
+	}
+
+	@Transactional(readOnly = true)
+	public ProjectResponse get(long projectId, CurrentUser actor) {
+		return toResponse(access.view(projectId, actor), actor);
+	}
+
+	@Transactional
+	public ProjectResponse update(long projectId, UpdateProjectRequest request, CurrentUser actor) {
+		Access granted = access.manage(projectId, actor, false);
+		checkDates(request.startDate(), request.endDate());
+		Project project = granted.project();
+		project.setName(request.name().trim());
+		project.setDescription(blankToNull(request.description()));
+		project.setStatus(request.status());
+		project.setDates(request.startDate(), request.endDate());
+		projects.saveAndFlush(project);
+		return toResponse(granted, actor);
+	}
+
+	/** Soft delete: the project and its members are kept and can be restored. Idempotent. */
+	@Transactional
+	public void archive(long projectId, CurrentUser actor) {
+		Project project = access.manage(projectId, actor, true).project();
+		project.archive(now());
+	}
+
+	@Transactional
+	public ProjectResponse restore(long projectId, CurrentUser actor) {
+		Access granted = access.manage(projectId, actor, true);
+		granted.project().restore();
+		projects.saveAndFlush(granted.project());
+		return toResponse(granted, actor);
+	}
+
+	private ProjectResponse toResponse(Access granted, CurrentUser actor) {
+		Map<Long, ProjectMember> mine = granted.membership() == null ? Map.of()
+				: Map.of(granted.project().getId(), granted.membership());
+		return toResponses(List.of(granted.project()), actor, mine).get(0);
+	}
+
+	/** Batch mapping: one query for member counts and one directory lookup for owner names. */
+	private List<ProjectResponse> toResponses(List<Project> page, CurrentUser actor, Map<Long, ProjectMember> mine) {
+		if (page.isEmpty()) {
+			return List.of();
+		}
+		Collection<Long> ids = page.stream().map(Project::getId).toList();
+		Map<Long, Long> counts = members.countByProjectIds(ids).stream()
+				.collect(Collectors.toMap(c -> c.getProjectId(), c -> c.getMembers()));
+		Map<Long, UserSummary> owners = directory.findByIds(page.stream().map(Project::getOwnerUserId).distinct().toList());
+		return page.stream().map(p -> {
+			ProjectMember membership = mine.get(p.getId());
+			ProjectRole myRole = membership == null ? null : membership.getProjectRole();
+			UserSummary owner = owners.get(p.getOwnerUserId());
+			return new ProjectResponse(p.getId(), p.getName(), p.getDescription(), p.getStatus(), p.getStartDate(),
+					p.getEndDate(),
+					new PersonRef(p.getOwnerUserId(), owner == null ? "Unknown user" : owner.fullName()),
+					counts.getOrDefault(p.getId(), 0L), myRole, ProjectAccess.canManage(actor, myRole), p.isArchived(),
+					p.getDeletedAt(), p.getCreatedAt(), p.getUpdatedAt());
+		}).toList();
+	}
+
+	private static void checkDates(LocalDate start, LocalDate end) {
+		if (start != null && end != null && end.isBefore(start)) {
+			throw new BadRequestException("The end date cannot be before the start date.");
+		}
+	}
+
+	private Instant now() {
+		return Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	static String blankToNull(String value) {
+		return value == null || value.isBlank() ? null : value.trim();
+	}
+}

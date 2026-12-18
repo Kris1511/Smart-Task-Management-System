@@ -20,12 +20,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	boolean existsByEmail(String email);
 
 	/**
-	 * Admin search. {@code pattern} is a lower-case LIKE pattern with {@code \} as escape character,
-	 * or null for no text filter.
+	 * Search by name, email or job title. {@code pattern} is a lower-case LIKE pattern with {@code \} as
+	 * escape character, or null for no text filter.
 	 */
 	@Query("""
 			select u from User u
-			where (:pattern is null or lower(u.fullName) like :pattern escape '\\' or u.email like :pattern escape '\\')
+			where (:pattern is null
+			       or lower(u.fullName) like :pattern escape '\\'
+			       or u.email like :pattern escape '\\'
+			       or lower(u.jobTitle) like :pattern escape '\\')
 			  and (:role is null or u.role = :role)
 			  and (:active is null or u.active = :active)
 			""")

@@ -1,11 +1,8 @@
 package com.taskflow.auth.service;
 
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,6 +19,7 @@ import com.taskflow.common.error.Exceptions.ConflictException;
 import com.taskflow.common.error.Exceptions.NotFoundException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.Role;
+import com.taskflow.common.web.PageQuery;
 import com.taskflow.common.web.PageResponse;
 
 /**
@@ -31,7 +29,6 @@ import com.taskflow.common.web.PageResponse;
 @Service
 public class UserAdminService {
 
-	public static final int MAX_PAGE_SIZE = 100;
 	private static final Set<String> SORTABLE = Set.of("fullName", "email", "role", "createdAt", "active");
 
 	private final UserRepository users;
@@ -46,10 +43,8 @@ public class UserAdminService {
 
 	@Transactional(readOnly = true)
 	public PageResponse<UserResponse> search(String query, Role role, Boolean active, int page, int size, String sort) {
-		if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
-			throw new BadRequestException("page must be ≥ 0 and size between 1 and " + MAX_PAGE_SIZE + ".");
-		}
-		Page<User> result = users.search(likePattern(query), role, active, PageRequest.of(page, size, parseSort(sort)));
+		Page<User> result = users.search(PageQuery.likePattern(query), role, active,
+				PageQuery.of(page, size, sort, SORTABLE, Sort.by("fullName")));
 		return PageResponse.from(result, UserResponse::from);
 	}
 
@@ -114,36 +109,6 @@ public class UserAdminService {
 
 	private User find(long id) {
 		return users.findById(id).orElseThrow(() -> new NotFoundException("User " + id + " was not found."));
-	}
-
-	/** Escapes LIKE wildcards in user input so "50%" matches literally. */
-	static String likePattern(String query) {
-		if (query == null || query.isBlank()) {
-			return null;
-		}
-		String escaped = query.trim().toLowerCase(Locale.ROOT)
-				.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-		return "%" + escaped + "%";
-	}
-
-	/** "fullName,asc" → Sort; only whitelisted properties are accepted. */
-	static Sort parseSort(String sort) {
-		if (sort == null || sort.isBlank()) {
-			return Sort.by("fullName").ascending();
-		}
-		String[] parts = sort.split(",", 2);
-		String property = parts[0].trim();
-		if (!SORTABLE.contains(property)) {
-			throw new BadRequestException("Cannot sort by '" + property + "'.");
-		}
-		Map<String, Sort.Direction> directions = Map.of("asc", Sort.Direction.ASC, "desc", Sort.Direction.DESC);
-		Sort.Direction direction = parts.length > 1
-				? directions.get(parts[1].trim().toLowerCase(Locale.ROOT))
-				: Sort.Direction.ASC;
-		if (direction == null) {
-			throw new BadRequestException("Sort direction must be 'asc' or 'desc'.");
-		}
-		return Sort.by(direction, property).and(Sort.by("id"));
 	}
 
 	private static String blankToNull(String value) {

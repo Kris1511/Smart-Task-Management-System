@@ -23,5 +23,8 @@ export default defineConfig({
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Route tests render the whole app shell in jsdom; on a busy 4-core machine (or a shared CI
+    // runner) that can exceed the 5 s default. Assertions are unchanged — only the time budget.
+    testTimeout: 15_000,
   },
 })

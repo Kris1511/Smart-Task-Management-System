@@ -19,8 +19,9 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 | 1 — Frontend foundation | Done — shell, routes, UI kit, login UI, dashboard widgets (demo data only) |
 | 2 — Backend foundation | Done — Spring Boot app, MySQL + Flyway, error handling, health, test baseline |
 | 3 — Authentication & authorization | Done — login, JWT + rotating refresh cookie, rate limiting, roles, user management |
-| 4 — Projects & membership | Next |
-| 5–12 | Not started |
+| 4 — Projects & membership | Done — project CRUD + archive/restore, membership with project roles, people picker |
+| 5 — Tasks & workflow | Next |
+| 6–12 | Not started |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -92,14 +93,14 @@ backend/taskflow-app/src/main/java/com/taskflow/
 ├── common/          shared: error handling, correlation IDs, pagination, base entity, Clock,
 │                    security/ (JWT, SecurityConfig, CurrentUser, Role)
 ├── auth/            users, login, refresh tokens, rate limiting, user administration
-├── project/         Phase 4
+├── project/         projects, members, access rules (ProjectAccess)
 ├── task/            Phase 5
 ├── notification/    Phase 6
 └── dashboard/       Phase 6
 ```
 
 Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
-(no cross-module foreign keys); the schema is owned by Flyway (`src/main/resources/db/migration`,
+(no cross-module foreign keys), and other modules read users only through `auth.api.UserDirectory`; the schema is owned by Flyway (`src/main/resources/db/migration`,
 file names prefixed with the module, e.g. `V1__auth_create_users.sql`); controllers return DTOs, never entities.
 
 Security: every endpoint requires a valid JWT unless listed as public in
@@ -119,6 +120,7 @@ fictional sample data; a banner marks every page. Demo code is compiled out of p
 deleted once the real APIs exist (Phase 6).
 
 Demo state (including users you add) lives in memory, so a full page reload signs you out of demo mode.
+Demo mode covers the dashboard and user management only; Projects need the real backend.
 
 ## Frontend scripts
 

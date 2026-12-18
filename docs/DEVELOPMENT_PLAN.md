@@ -7,7 +7,22 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 next.
+
+Phase 4 notes:
+- Project statuses are not listed in the SRS; chosen: `PLANNING`, `ACTIVE`, `ON_HOLD`, `COMPLETED`.
+  Archive is separate (soft delete via `deleted_at`) and makes a project read-only until restored.
+- Access lives in one class, `project.service.ProjectAccess`: non-members get **404** (no existence leak),
+  members without manage rights get **403**. Manage = ADMIN, or PROJECT_MANAGER with project role
+  OWNER/MANAGER. Phase 5 task endpoints must reuse it (expose it via a `project.api` interface then).
+- The project module reads users only through the new `auth.api.UserDirectory` interface (Phase 8 → REST
+  client). `GET /api/directory/users` is the people picker for ADMIN/PM.
+- Shared `common.web.PageQuery` now does paging bounds, sort whitelisting and LIKE escaping for every list.
+  Fixed on the way: admin user search now also matches job title, as the UI and contract said.
+- Progress per project needs tasks; it is added in Phase 5 rather than shown as an invented number.
+- When a member is removed, their tasks in that project must be handled in Phase 5 (reassign or block).
+- Frontend test timeout raised to 15 s: whole-app route renders exceeded 5 s on a saturated 4-core machine
+  (assertions unchanged).
 
 Phase 3 notes:
 - Spring Security resource server with HS256 JWTs (15 min) signed by `JWT_SECRET` (≥ 32 bytes, startup fails

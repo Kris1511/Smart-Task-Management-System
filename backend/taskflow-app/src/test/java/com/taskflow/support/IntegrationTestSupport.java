@@ -74,6 +74,31 @@ public abstract class IntegrationTestSupport {
 				.andReturn();
 	}
 
+	/** Creates a project through the API as {@code owner} and returns its ID. */
+	protected long createProject(User owner, String name) throws Exception {
+		MvcResult result = mvc.perform(post("/api/projects")
+				.header(HttpHeaders.AUTHORIZATION, bearer(owner))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"" + name + "\"}"))
+				.andReturn();
+		if (result.getResponse().getStatus() != 201) {
+			throw new AssertionError("Project creation failed: " + result.getResponse().getContentAsString());
+		}
+		return Long.parseLong(json(result, "$.id"));
+	}
+
+	/** Adds {@code user} to the project as {@code manager}, with the given project role. */
+	protected void addMember(User manager, long projectId, User user, String projectRole) throws Exception {
+		MvcResult result = mvc.perform(post("/api/projects/" + projectId + "/members")
+				.header(HttpHeaders.AUTHORIZATION, bearer(manager))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"userId\":" + user.getId() + ",\"projectRole\":\"" + projectRole + "\"}"))
+				.andReturn();
+		if (result.getResponse().getStatus() != 201) {
+			throw new AssertionError("Adding member failed: " + result.getResponse().getContentAsString());
+		}
+	}
+
 	protected static String json(MvcResult result, String path) throws Exception {
 		return JsonPath.read(result.getResponse().getContentAsString(), path).toString();
 	}

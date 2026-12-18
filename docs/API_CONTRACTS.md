@@ -198,6 +198,116 @@ and refresh reject deactivated users immediately.
 
 ---
 
+## Directory (implemented — Phase 4) · ADMIN, PROJECT_MANAGER
+
+### `GET /api/directory/users`
+
+People picker for adding project members. Query: `q` (name, email or job title, case-insensitive),
+`limit` (1–50, default 20). Returns **active users only**, sorted by name, as a plain array (not paged):
+
+```json
+[{ "id": 12, "fullName": "Nila Rao", "email": "nila@example.com", "jobTitle": "Designer", "role": "EMPLOYEE", "active": true }]
+```
+
+403 for EMPLOYEE.
+
+---
+
+## Projects (implemented — Phase 4)
+
+Access rules (enforced in the service layer for every endpoint):
+
+| Who | View project & members | Edit, archive/restore, manage members |
+|---|---|---|
+| ADMIN | every project | every project |
+| PROJECT_MANAGER with project role OWNER or MANAGER | yes | yes |
+| Any other member (incl. EMPLOYEE) | yes | **403** |
+| Not a member | **404** (existence is not revealed) | **404** |
+
+Project roles: `OWNER` (the creator; exactly one, cannot be changed or removed), `MANAGER` (only for
+PROJECT_MANAGER or ADMIN accounts), `MEMBER`. Project status: `PLANNING`, `ACTIVE`, `ON_HOLD`, `COMPLETED`.
+Archiving is separate from status: it sets `archivedAt` (soft delete) and makes the project read-only —
+writes return **409** until it is restored.
+
+Project object:
+
+```json
+{
+  "id": 7, "name": "Website relaunch", "description": "New marketing site",
+  "status": "ACTIVE", "startDate": "2027-01-04", "endDate": "2027-03-31",
+  "owner": { "id": 3, "fullName": "Ravi Kumar" },
+  "memberCount": 4,
+  "myRole": "OWNER",
+  "canManage": true,
+  "archived": false, "archivedAt": null,
+  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T08:30:00Z"
+}
+```
+
+`startDate` / `endDate` are calendar dates (`YYYY-MM-DD`, no time zone). `myRole` is null for an admin who
+is not a member. `canManage` is computed by the server; the UI uses it only to show or hide controls.
+Task progress is added with tasks in Phase 5.
+
+### `POST /api/projects` · ADMIN, PROJECT_MANAGER
+
+```json
+{ "name": "Website relaunch", "description": "…", "status": "ACTIVE", "startDate": "2027-01-04", "endDate": "2027-03-31" }
+```
+
+Only `name` is required (1–120 chars); `description` ≤ 2000; `status` defaults to `ACTIVE`. 201 with
+`Location` and the project. The caller becomes OWNER and first member. 403 for EMPLOYEE; 400 if
+`endDate` is before `startDate`.
+
+### `GET /api/projects`
+
+Query: `q` (name contains), `status`, `archived` (`false` default; `true` lists archived projects),
+`page`, `size` (1–100), `sort` = `name|status|startDate|endDate|createdAt|updatedAt` with `,asc|desc`
+(default `updatedAt,desc`). Non-admins only ever get projects they are a member of.
+
+### `GET /api/projects/{projectId}`
+
+200 project (archived projects included); 404 if unknown or not visible.
+
+### `PUT /api/projects/{projectId}` · manage
+
+Full replacement of `name`, `description`, `status` (required), `startDate`, `endDate`; null clears
+an optional field. 200 project.
+
+### `DELETE /api/projects/{projectId}` · manage
+
+Archives (soft delete). 204, idempotent.
+
+### `POST /api/projects/{projectId}/restore` · manage
+
+200 project.
+
+### `GET /api/projects/{projectId}/members` · view
+
+Array, owner first, then managers, then members by name:
+
+```json
+[{ "userId": 3, "fullName": "Ravi Kumar", "email": "ravi@example.com", "jobTitle": null,
+   "role": "PROJECT_MANAGER", "active": true, "projectRole": "OWNER", "joinedAt": "2026-12-18T08:30:00Z" }]
+```
+
+`active: false` marks a member whose account was deactivated (they stay listed).
+
+### `POST /api/projects/{projectId}/members` · manage
+
+`{ "userId": 12, "projectRole": "MEMBER" }` (`projectRole` optional, default MEMBER). 201 with the member.
+400 if the user does not exist or is inactive, for `OWNER`, or for `MANAGER` on an EMPLOYEE account;
+409 if already a member.
+
+### `PATCH /api/projects/{projectId}/members/{userId}` · manage
+
+`{ "projectRole": "MANAGER" }` → 200 member. 400 for the owner or an invalid role; 404 if not a member.
+
+### `DELETE /api/projects/{projectId}/members/{userId}` · manage
+
+204. 400 for the owner; 404 if not a member. The removed user immediately loses access to the project.
+
+---
+
 ## Dashboard
 
 ### `GET /api/dashboard/summary` (planned — Phase 6) · authenticated

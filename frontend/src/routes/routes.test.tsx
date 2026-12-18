@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { logout } from '../api/auth'
 import { fetchDashboardSummary } from '../api/dashboard'
+import { listProjects } from '../api/projects'
 import { listUsers } from '../api/users'
 import { renderApp } from '../test/renderApp'
 
 vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
 vi.mock('../api/users', () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), resetUserPassword: vi.fn() }))
+vi.mock('../api/projects', () => ({ listProjects: vi.fn(), getProject: vi.fn(), listProjectMembers: vi.fn() }))
 vi.mock('../api/auth', () => ({ login: vi.fn(), logout: vi.fn(), refreshSession: vi.fn() }))
 
 beforeEach(() => {
@@ -15,6 +17,7 @@ beforeEach(() => {
   // Keep data-driven pages loading; their behaviour has its own tests.
   vi.mocked(fetchDashboardSummary).mockReturnValue(new Promise(() => {}))
   vi.mocked(listUsers).mockReturnValue(new Promise(() => {}))
+  vi.mocked(listProjects).mockReturnValue(new Promise(() => {}))
   vi.mocked(logout).mockResolvedValue(undefined)
 })
 
@@ -61,7 +64,6 @@ describe('navigation', () => {
     ['/tasks/my', /my tasks/i],
     ['/tasks/7', /task #7/i],
     ['/projects', /^projects$/i],
-    ['/projects/3', /project #3/i],
     ['/analytics', /analytics/i],
     ['/calendar', /calendar/i],
     ['/team', /team members/i],

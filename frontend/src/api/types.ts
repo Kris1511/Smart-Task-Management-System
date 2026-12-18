@@ -91,6 +91,83 @@ export interface Page<T> {
 }
 
 // ---------------------------------------------------------------------------
+// Projects — /api/projects (FR-03, FR-04)
+// ---------------------------------------------------------------------------
+
+export const PROJECT_STATUSES = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED'] as const
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
+
+export const PROJECT_ROLES = ['OWNER', 'MANAGER', 'MEMBER'] as const
+export type ProjectRole = (typeof PROJECT_ROLES)[number]
+
+export const PROJECT_SORTS = ['name', 'status', 'startDate', 'endDate', 'createdAt', 'updatedAt'] as const
+export type ProjectSortField = (typeof PROJECT_SORTS)[number]
+
+export interface PersonRef {
+  id: number
+  fullName: string
+}
+
+/** A project as seen by the current user. Dates are calendar dates (`YYYY-MM-DD`). */
+export interface Project {
+  id: number
+  name: string
+  description: string | null
+  status: ProjectStatus
+  startDate: string | null
+  endDate: string | null
+  owner: PersonRef
+  memberCount: number
+  /** Null when the caller is not a member (an admin viewing any project). */
+  myRole: ProjectRole | null
+  /** Whether the caller may edit, archive and manage members — decided by the server. */
+  canManage: boolean
+  archived: boolean
+  archivedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProjectQuery {
+  q?: string
+  status?: ProjectStatus
+  archived?: boolean
+  page: number
+  size: number
+  sort?: `${ProjectSortField},${'asc' | 'desc'}`
+}
+
+export interface ProjectInput {
+  name: string
+  description: string | null
+  status: ProjectStatus
+  startDate: string | null
+  endDate: string | null
+}
+
+export interface ProjectMember {
+  userId: number
+  fullName: string
+  email: string | null
+  jobTitle: string | null
+  /** Account role; null if the user record could not be found. */
+  role: Role | null
+  active: boolean
+  projectRole: ProjectRole
+  joinedAt: string
+}
+
+/** Active user from the people picker (`GET /api/directory/users`, ADMIN and PROJECT_MANAGER). */
+export interface DirectoryUser {
+  id: number
+  fullName: string
+  email: string
+  jobTitle: string | null
+  role: Role
+  active: boolean
+}
+
+// ---------------------------------------------------------------------------
 // Dashboard — GET /api/dashboard/summary
 // ---------------------------------------------------------------------------
 

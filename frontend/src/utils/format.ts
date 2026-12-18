@@ -1,4 +1,4 @@
-import type { Role, TaskPriority, TaskStatus, WorkloadStatus } from '../api/types'
+import type { ProjectRole, ProjectStatus, Role, TaskPriority, TaskStatus, WorkloadStatus } from '../api/types'
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   TODO: 'To do',
@@ -21,6 +21,19 @@ export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: 'Employee',
 }
 
+export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
+  PLANNING: 'Planning',
+  ACTIVE: 'Active',
+  ON_HOLD: 'On hold',
+  COMPLETED: 'Completed',
+}
+
+export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
+  OWNER: 'Owner',
+  MANAGER: 'Manager',
+  MEMBER: 'Member',
+}
+
 export const WORKLOAD_LABELS: Record<WorkloadStatus, string> = {
   LIGHT: 'Light',
   BALANCED: 'Balanced',
@@ -35,6 +48,23 @@ export function formatDateTime(iso: string, locale?: string): string {
 
 export function formatDate(iso: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso))
+}
+
+/**
+ * Formats a calendar date (`YYYY-MM-DD`, no time zone) without shifting it a day:
+ * `new Date('2027-01-04')` would be UTC midnight and show 3 Jan west of Greenwich.
+ */
+export function formatCalendarDate(isoDate: string, locale?: string): string {
+  const [year, month, day] = isoDate.split('-').map(Number)
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(year, month - 1, day))
+}
+
+/** "4 Jan 2027 – 31 Mar 2027", "From 4 Jan 2027", "Until …" or null when neither date is set. */
+export function formatDateRange(start: string | null, end: string | null, locale?: string): string | null {
+  if (start && end) return `${formatCalendarDate(start, locale)} – ${formatCalendarDate(end, locale)}`
+  if (start) return `From ${formatCalendarDate(start, locale)}`
+  if (end) return `Until ${formatCalendarDate(end, locale)}`
+  return null
 }
 
 /** 0.823 → "82%" */
