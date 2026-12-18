@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import type { Role } from '../api/types'
+import { LoadingState } from '../components/ui/States'
 import { useAuth } from '../features/auth/AuthContext'
 import { ForbiddenPage } from './ErrorPages'
 
@@ -8,6 +9,7 @@ export function RequireAuth() {
   const { state } = useAuth()
   const location = useLocation()
 
+  if (state.status === 'loading') return <SessionRestoring />
   if (state.status !== 'authenticated') {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
@@ -21,4 +23,9 @@ export function RequireAuth() {
 export function RequireRole({ roles }: { roles: Role[] }) {
   const { hasRole } = useAuth()
   return hasRole(...roles) ? <Outlet /> : <ForbiddenPage />
+}
+
+/** Shown for the brief moment the app restores a session from the refresh cookie. */
+export function SessionRestoring() {
+  return <LoadingState label="Restoring your session…" className="min-h-full" />
 }

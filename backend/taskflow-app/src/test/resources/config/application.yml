@@ -1,0 +1,14 @@
+# Test-only overrides (classpath:/config/ beats classpath:/ for the main application.yml).
+# These values exist only in tests and are never used by a running server.
+taskflow:
+  security:
+    jwt:
+      secret: VEVTVC1PTkxZIHNpZ25pbmcga2V5IC0gbmV2ZXIgdXNlZCBvdXRzaWRlIHRoZSB0ZXN0IHN1aXRl  # base64 of 'TEST-ONLY signing key - never used outside the test suite'
+    login-rate-limit:
+      # Per-IP limit is unit-tested in LoginRateLimiterTest; keep it out of the way of
+      # integration tests, which all come from 127.0.0.1.
+      max-failures-per-ip: 10000
+  bootstrap-admin:
+    email: admin@test.local
+    password: Admin-Test-Pass-1
+    full-name: Test Admin

@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 import com.taskflow.common.persistence.AuditedEntity;
+import com.taskflow.common.security.Role;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

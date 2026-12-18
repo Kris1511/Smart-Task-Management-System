@@ -1,7 +1,7 @@
-import axios, { AxiosError } from 'axios'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { API_BASE_URL } from '../config/app'
 import { tokenStore } from '../features/auth/tokenStore'
-import type { ApiErrorBody } from './types'
+import type { ApiErrorBody, LoginResponse } from './types'
 
 /** Normalised error thrown by every API call. */
 export class ApiError extends Error {
@@ -32,23 +32,80 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
-type UnauthorizedListener = () => void
-let onUnauthorized: UnauthorizedListener | null = null
+// ---------------------------------------------------------------------------
+// Session refresh
+//
+// The access token lives in memory and expires after ~15 minutes. When a call
+// fails with 401, the client asks POST /auth/refresh for a new one (the refresh
+// token travels in an HttpOnly cookie the page cannot read) and retries the call
+// once. Concurrent 401s share a single refresh request.
+// ---------------------------------------------------------------------------
 
-/** Registered by AuthProvider so an expired/invalid token ends the session. */
-export function setUnauthorizedHandler(listener: UnauthorizedListener | null) {
-  onUnauthorized = listener
+export interface SessionHandlers {
+  /** A refresh succeeded; the provider stores the (possibly updated) user. */
+  onRefreshed: (session: LoginResponse) => void
+  /** The session cannot be renewed; the provider signs the user out locally. */
+  onExpired: () => void
 }
+
+let sessionHandlers: SessionHandlers | null = null
+
+/** Registered by AuthProvider. */
+export function setSessionHandlers(handlers: SessionHandlers | null) {
+  sessionHandlers = handlers
+}
+
+/** Endpoints whose 401 means "bad credentials/session", never "token expired, refresh and retry". */
+const NO_REFRESH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout']
+
+let refreshInFlight: Promise<LoginResponse> | null = null
+
+/**
+ * Exchanges the refresh cookie for a new access token. Calls made while a refresh
+ * is running share it, so parallel requests (or React StrictMode) refresh only once.
+ */
+export function refreshSession(): Promise<LoginResponse> {
+  refreshInFlight ??= apiClient
+    .post<LoginResponse>('/auth/refresh', undefined, { withCredentials: true })
+    .then(({ data }) => {
+      tokenStore.set(data.accessToken)
+      return data
+    })
+    .finally(() => {
+      refreshInFlight = null
+    })
+  return refreshInFlight
+}
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
+  async (error: unknown) => {
     const apiError = toApiError(error)
-    const isLoginCall = error instanceof AxiosError && error.config?.url?.endsWith('/auth/login')
-    if (apiError.status === 401 && !isLoginCall) {
-      onUnauthorized?.()
+    const config = error instanceof AxiosError ? (error.config as RetriableConfig | undefined) : undefined
+    const path = config?.url ?? ''
+
+    if (apiError.status !== 401 || !config || NO_REFRESH_PATHS.some((p) => path.endsWith(p))) {
+      throw apiError
     }
-    return Promise.reject(apiError)
+    if (config._retried) {
+      // Even a fresh token was rejected: the session is no longer valid.
+      sessionHandlers?.onExpired()
+      throw apiError
+    }
+
+    let session: LoginResponse
+    try {
+      session = await refreshSession()
+    } catch {
+      sessionHandlers?.onExpired()
+      throw apiError
+    }
+    sessionHandlers?.onRefreshed(session)
+    config._retried = true
+    config.headers.set('Authorization', `Bearer ${session.accessToken}`)
+    return apiClient.request(config)
   },
 )
 

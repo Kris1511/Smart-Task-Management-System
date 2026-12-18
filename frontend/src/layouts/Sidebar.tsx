@@ -22,7 +22,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <NavSection title="General" items={visibleFor(GENERAL_NAV, role)} onNavigate={onNavigate} />
           <button
             type="button"
-            onClick={logout}
+            onClick={() => void logout()}
             className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-page hover:text-ink"
           >
             <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />

@@ -10,6 +10,11 @@ spring:
     username: ${MYSQL_USERNAME:taskflow_app}
     password: ${MYSQL_PASSWORD}
 
+taskflow:
+  security:
+    refresh:
+      cookie-secure: false   # local http://localhost only; prod keeps the default (true)
+
 logging:
   level:
     com.taskflow: DEBUG

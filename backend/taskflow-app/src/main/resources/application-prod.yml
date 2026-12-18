@@ -9,6 +9,11 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
 
+server:
+  # Trust X-Forwarded-* from the reverse proxy (Nginx/gateway) so the login rate limiter
+  # sees real client IPs. Only safe when the app is not reachable except through that proxy.
+  forward-headers-strategy: native
+
 logging:
   level:
     root: INFO

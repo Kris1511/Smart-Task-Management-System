@@ -6,7 +6,7 @@ export interface LoginFormValues {
 export type LoginFormErrors = Partial<Record<keyof LoginFormValues, string>>
 
 // Pragmatic check; the backend's @Email validation is authoritative.
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function validateLogin(values: LoginFormValues): LoginFormErrors {
   const errors: LoginFormErrors = {}

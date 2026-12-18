@@ -1,14 +1,21 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { logout } from '../api/auth'
 import { fetchDashboardSummary } from '../api/dashboard'
+import { listUsers } from '../api/users'
 import { renderApp } from '../test/renderApp'
 
 vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
+vi.mock('../api/users', () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), resetUserPassword: vi.fn() }))
+vi.mock('../api/auth', () => ({ login: vi.fn(), logout: vi.fn(), refreshSession: vi.fn() }))
 
 beforeEach(() => {
-  // Keep the dashboard in its loading state; dashboard behaviour has its own tests.
+  vi.clearAllMocks()
+  // Keep data-driven pages loading; their behaviour has its own tests.
   vi.mocked(fetchDashboardSummary).mockReturnValue(new Promise(() => {}))
+  vi.mocked(listUsers).mockReturnValue(new Promise(() => {}))
+  vi.mocked(logout).mockResolvedValue(undefined)
 })
 
 describe('route protection', () => {
@@ -68,11 +75,20 @@ describe('navigation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
   })
 
-  it('logs the user out from the sidebar', async () => {
+  it('logs the user out from the sidebar and ends the server session', async () => {
     const { router } = renderApp('/help', 'EMPLOYEE')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     await userEvent.click(within(nav).getByRole('button', { name: /logout/i }))
     expect(await screen.findByRole('heading', { name: /sign in to your account/i })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
+    expect(logout).toHaveBeenCalledOnce()
+  })
+
+  it('still signs out locally when the server cannot be reached', async () => {
+    vi.mocked(logout).mockRejectedValue(new Error('offline'))
+    renderApp('/help', 'EMPLOYEE')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    await userEvent.click(within(nav).getByRole('button', { name: /logout/i }))
+    expect(await screen.findByRole('heading', { name: /sign in to your account/i })).toBeInTheDocument()
   })
 })

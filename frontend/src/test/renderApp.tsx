@@ -6,16 +6,30 @@ import type { AuthState } from '../features/auth/AuthContext'
 import { AuthProvider } from '../features/auth/AuthProvider'
 import { routes } from '../routes/routes'
 
-export const TEST_USERS: Record<Role, User> = {
-  ADMIN: { id: 1, fullName: 'Test Admin', email: 'admin@test.local', role: 'ADMIN' },
-  PROJECT_MANAGER: { id: 2, fullName: 'Test Manager', email: 'pm@test.local', role: 'PROJECT_MANAGER' },
-  EMPLOYEE: { id: 3, fullName: 'Test Employee', email: 'employee@test.local', role: 'EMPLOYEE' },
+const CREATED = '2026-01-05T09:00:00Z'
+
+export function testUser(id: number, fullName: string, email: string, role: Role, overrides: Partial<User> = {}): User {
+  return { id, fullName, email, role, jobTitle: null, active: true, createdAt: CREATED, updatedAt: CREATED, ...overrides }
 }
 
-/** Renders the real route table at `path`, optionally signed in as `role`. */
-export function renderApp(path: string, role?: Role) {
+export const TEST_USERS: Record<Role, User> = {
+  ADMIN: testUser(1, 'Test Admin', 'admin@test.local', 'ADMIN'),
+  PROJECT_MANAGER: testUser(2, 'Test Manager', 'pm@test.local', 'PROJECT_MANAGER'),
+  EMPLOYEE: testUser(3, 'Test Employee', 'employee@test.local', 'EMPLOYEE'),
+}
+
+/**
+ * Renders the real route table at `path`, signed in as `role` (or anonymous).
+ * Pass `'restoring'` to start in the loading state that restores a session from the refresh cookie.
+ */
+export function renderApp(path: string, role?: Role | 'restoring') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const authState: AuthState = role ? { status: 'authenticated', user: TEST_USERS[role] } : { status: 'anonymous', user: null }
+  const authState: AuthState =
+    role === 'restoring'
+      ? { status: 'loading', user: null }
+      : role
+        ? { status: 'authenticated', user: TEST_USERS[role] }
+        : { status: 'anonymous', user: null }
   const router = createMemoryRouter(routes, { initialEntries: [path] })
 
   const utils = render(

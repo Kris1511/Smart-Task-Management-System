@@ -7,12 +7,31 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ (2026-12-17) · 3 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 next.
+
+Phase 3 notes:
+- Spring Security resource server with HS256 JWTs (15 min) signed by `JWT_SECRET` (≥ 32 bytes, startup fails
+  otherwise). The decoder checks signature, expiry, issuer, audience and that `role` is a known role.
+- Refresh tokens: random, SHA-256 hashed in `refresh_tokens`, one family per sign-in, rotated on every use,
+  reuse after a 30 s grace window revokes the family. Cookie: HttpOnly, SameSite=Strict, Path=/api/auth,
+  Secure except in the `dev` profile. SameSite=Strict plus the narrow path is the CSRF defence for the
+  cookie endpoints; every other endpoint uses a Bearer header, so CSRF protection is disabled.
+- Default-deny: anonymous requests to *any* non-public path get 401 (even unknown paths, which return 404
+  once authenticated).
+- Login rate limiting is **in memory, per instance** (5 failures/email, 20/IP per 15 min). Move it to Redis
+  when auth runs on more than one instance (Phase 8/9).
+- Role changes and deactivation revoke refresh tokens at once, but an access token already issued remains
+  valid until it expires (≤ 15 min). `/api/auth/me` and refresh check `active` on every call. If immediate
+  revocation is needed later, add a per-request active check or a short token deny-list in Redis.
+- Behind a reverse proxy the client IP used for rate limiting comes from `X-Forwarded-For` only in the
+  `prod` profile (`server.forward-headers-strategy: native`); Nginx must overwrite, not append, that header.
+- First administrator comes from `BOOTSTRAP_ADMIN_*` and is created only while the users table is empty.
+- Known UI limitation: on phones, wide tables (users, workload) scroll horizontally inside their card.
 
 Phase 2 notes:
 - Spring Boot **4.2.1** (approved instead of 3.x, which is end-of-life), Java 17, Maven Wrapper 3.10.2.
 - MySQL `8.4.13` pinned in both `infrastructure/docker-compose.yml` and the Testcontainers config.
-- The first persisted entity is `users` (auth module) — no HTTP endpoint for it until Phase 3 adds security.
+- The first persisted entity is `users` (auth module); its endpoints arrived with security in Phase 3.
 - MySQL check-constraint violations (error 3819) are not translated to `DataIntegrityViolationException` by
   Spring's JDBC translator. JPA code cannot produce them for enums; revisit if a check constraint guards
   free-form input.
@@ -22,7 +41,7 @@ Phase 1 notes:
 - Screens without an API yet show what they will contain and the phase that delivers them; no invented data.
 - The dashboard widgets are built against the `GET /api/dashboard/summary` contract
   ([API_CONTRACTS.md](API_CONTRACTS.md)). Sample data comes only from the dev-only demo adapter (`npm run dev:demo`).
-- Access tokens live in memory, so a reload signs the user out until Phase 3 adds a refresh-token cookie.
+- Access tokens live in memory; since Phase 3 a reload restores the session through the refresh cookie.
 
 ---
 

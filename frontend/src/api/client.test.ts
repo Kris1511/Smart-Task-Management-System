@@ -1,6 +1,7 @@
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios'
-import { describe, expect, it } from 'vitest'
-import { ApiError, toApiError } from './client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { tokenStore } from '../features/auth/tokenStore'
+import { ApiError, apiClient, setSessionHandlers, toApiError } from './client'
 
 const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
 
@@ -52,5 +53,108 @@ describe('toApiError', () => {
 
   it('wraps unknown errors', () => {
     expect(toApiError(new Error('boom')).code).toBe('UNKNOWN')
+  })
+})
+
+describe('automatic session refresh', () => {
+  type Handler = (config: InternalAxiosRequestConfig) => { status: number; data?: unknown }
+  const originalAdapter = apiClient.defaults.adapter
+  let calls: Array<{ url: string; auth: string | null }>
+
+  function useServer(handler: Handler) {
+    calls = []
+    apiClient.defaults.adapter = async (cfg) => {
+      const auth = AxiosHeaders.from(cfg.headers).get('Authorization')
+      calls.push({ url: cfg.url ?? '', auth: typeof auth === 'string' ? auth : null })
+      const { status, data } = handler(cfg)
+      const response = { status, statusText: '', headers: {}, config: cfg, data }
+      if (status >= 400) throw new AxiosError('fail', String(status), cfg, null, response)
+      return response
+    }
+  }
+
+  const unauthorized = { status: 401, data: { error: 'UNAUTHORIZED', message: 'Authentication is required.' } }
+  const session = (token: string) => ({
+    status: 200,
+    data: { accessToken: token, tokenType: 'Bearer', expiresIn: 900, user: { id: 1, fullName: 'A', email: 'a@x', role: 'ADMIN' } },
+  })
+
+  const handlers = { onRefreshed: vi.fn(), onExpired: vi.fn() }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    tokenStore.set('expired-token')
+    setSessionHandlers(handlers)
+  })
+
+  afterEach(() => {
+    apiClient.defaults.adapter = originalAdapter
+    setSessionHandlers(null)
+    tokenStore.set(null)
+  })
+
+  it('refreshes once and retries the request with the new token', async () => {
+    useServer((cfg) => {
+      if (cfg.url === '/auth/refresh') return session('fresh-token')
+      const auth = AxiosHeaders.from(cfg.headers).get('Authorization')
+      return auth === 'Bearer fresh-token' ? { status: 200, data: 'ok' } : unauthorized
+    })
+
+    const response = await apiClient.get('/projects')
+
+    expect(response.data).toBe('ok')
+    expect(calls.map((c) => c.url)).toEqual(['/projects', '/auth/refresh', '/projects'])
+    expect(calls[2].auth).toBe('Bearer fresh-token')
+    expect(tokenStore.get()).toBe('fresh-token')
+    expect(handlers.onRefreshed).toHaveBeenCalledOnce()
+    expect(handlers.onExpired).not.toHaveBeenCalled()
+  })
+
+  it('shares one refresh between parallel requests', async () => {
+    useServer((cfg) => {
+      if (cfg.url === '/auth/refresh') return session('fresh-token')
+      const auth = AxiosHeaders.from(cfg.headers).get('Authorization')
+      return auth === 'Bearer fresh-token' ? { status: 200, data: cfg.url } : unauthorized
+    })
+
+    const results = await Promise.all([apiClient.get('/a'), apiClient.get('/b'), apiClient.get('/c')])
+
+    expect(results.map((r) => r.data)).toEqual(['/a', '/b', '/c'])
+    expect(calls.filter((c) => c.url === '/auth/refresh')).toHaveLength(1)
+  })
+
+  it('ends the session when the refresh is rejected', async () => {
+    useServer(() => unauthorized)
+
+    await expect(apiClient.get('/projects')).rejects.toMatchObject({ status: 401 })
+
+    expect(calls.map((c) => c.url)).toEqual(['/projects', '/auth/refresh'])
+    expect(handlers.onExpired).toHaveBeenCalledOnce()
+  })
+
+  it('ends the session when even the retried request is unauthorized', async () => {
+    useServer((cfg) => (cfg.url === '/auth/refresh' ? session('fresh-token') : unauthorized))
+
+    await expect(apiClient.get('/projects')).rejects.toMatchObject({ status: 401 })
+
+    expect(calls.map((c) => c.url)).toEqual(['/projects', '/auth/refresh', '/projects'])
+    expect(handlers.onExpired).toHaveBeenCalledOnce()
+  })
+
+  it.each(['/auth/login', '/auth/logout'])('never refreshes for %s', async (url) => {
+    useServer(() => unauthorized)
+
+    await expect(apiClient.post(url)).rejects.toMatchObject({ status: 401 })
+
+    expect(calls.map((c) => c.url)).toEqual([url])
+    expect(handlers.onExpired).not.toHaveBeenCalled()
+  })
+
+  it('does not refresh for other errors such as 403', async () => {
+    useServer(() => ({ status: 403, data: { error: 'FORBIDDEN', message: 'No.' } }))
+
+    await expect(apiClient.get('/users')).rejects.toMatchObject({ status: 403 })
+
+    expect(calls).toHaveLength(1)
   })
 })

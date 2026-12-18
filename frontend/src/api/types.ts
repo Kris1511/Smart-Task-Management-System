@@ -12,11 +12,49 @@ export type TaskStatus = (typeof TASK_STATUSES)[number]
 export const TASK_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const
 export type TaskPriority = (typeof TASK_PRIORITIES)[number]
 
+/** Public view of an account. The backend never returns password hashes. */
 export interface User {
   id: number
   fullName: string
   email: string
   role: Role
+  jobTitle: string | null
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+// ---------------------------------------------------------------------------
+// User management — /api/users (ADMIN only)
+// ---------------------------------------------------------------------------
+
+export const USER_SORTS = ['fullName', 'email', 'role', 'createdAt', 'active'] as const
+export type UserSortField = (typeof USER_SORTS)[number]
+
+export interface UserQuery {
+  q?: string
+  role?: Role
+  active?: boolean
+  page: number
+  size: number
+  /** `field,asc|desc` */
+  sort?: `${UserSortField},${'asc' | 'desc'}`
+}
+
+export interface CreateUserRequest {
+  fullName: string
+  email: string
+  password: string
+  role: Role
+  jobTitle?: string
+}
+
+/** Partial update: omitted fields are unchanged; an empty jobTitle clears it. */
+export interface UpdateUserRequest {
+  fullName?: string
+  role?: Role
+  jobTitle?: string
+  active?: boolean
 }
 
 export interface LoginRequest {
@@ -39,6 +77,7 @@ export interface ApiErrorBody {
   error: string
   message: string
   path: string
+  requestId?: string
   fieldErrors?: Array<{ field: string; message: string }>
 }
 

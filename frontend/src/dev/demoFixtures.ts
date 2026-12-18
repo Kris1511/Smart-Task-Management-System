@@ -6,10 +6,16 @@ import type { DashboardSummary, User } from '../api/types'
 
 export const DEMO_PASSWORD = 'Demo@12345'
 
+const CREATED = '2026-01-05T09:00:00Z'
+
+function demoUser(id: number, fullName: string, email: string, role: User['role'], jobTitle: string | null): User {
+  return { id, fullName, email, role, jobTitle, active: true, createdAt: CREATED, updatedAt: CREATED }
+}
+
 export const DEMO_USERS: User[] = [
-  { id: 1, fullName: 'Asha Demo-Admin', email: 'admin@demo.local', role: 'ADMIN' },
-  { id: 2, fullName: 'Ravi Demo-Manager', email: 'pm@demo.local', role: 'PROJECT_MANAGER' },
-  { id: 3, fullName: 'Nila Demo-Employee', email: 'employee@demo.local', role: 'EMPLOYEE' },
+  demoUser(1, 'Asha Demo-Admin', 'admin@demo.local', 'ADMIN', 'Operations lead'),
+  demoUser(2, 'Ravi Demo-Manager', 'pm@demo.local', 'PROJECT_MANAGER', 'Project manager'),
+  demoUser(3, 'Nila Demo-Employee', 'employee@demo.local', 'EMPLOYEE', 'Frontend developer'),
 ]
 
 /** Small deterministic PRNG so the demo looks the same on every load. */

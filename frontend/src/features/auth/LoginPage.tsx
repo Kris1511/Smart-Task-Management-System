@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/FormField'
 import { DEMO_MODE } from '../../config/app'
 import { BrandMark } from '../../layouts/BrandMark'
+import { SessionRestoring } from '../../routes/guards'
 import { useAuth } from './AuthContext'
 import { validateLogin, type LoginFormErrors, type LoginFormValues } from './validation'
 
@@ -21,6 +22,7 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
+  if (state.status === 'loading') return <SessionRestoring />
   if (state.status === 'authenticated') return <Navigate to={from} replace />
 
   const update = (field: keyof LoginFormValues) => (value: string) => {

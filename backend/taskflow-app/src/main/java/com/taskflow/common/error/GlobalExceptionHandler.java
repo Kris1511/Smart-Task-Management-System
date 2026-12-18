@@ -9,7 +9,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
@@ -48,7 +51,25 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<ApiErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-		return build(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
+		ResponseEntity<ApiErrorResponse> response = build(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
+		return ResponseEntity.status(response.getStatusCode()).headers(ex.getHeaders()).body(response.getBody());
+	}
+
+	/** {@code @PreAuthorize} and other method-security denials raised inside controllers. */
+	@ExceptionHandler(AccessDeniedException.class)
+	ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+		return build(HttpStatus.FORBIDDEN, "FORBIDDEN", "You do not have permission to do that.", request, List.of());
+	}
+
+	@ExceptionHandler(AuthenticationException.class)
+	ResponseEntity<ApiErrorResponse> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
+		return build(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required. Please sign in.", request, List.of());
+	}
+
+	/** Unknown property in a {@code sort} parameter. */
+	@ExceptionHandler(PropertyReferenceException.class)
+	ResponseEntity<ApiErrorResponse> handleBadSort(PropertyReferenceException ex, HttpServletRequest request) {
+		return build(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Cannot sort by '" + ex.getPropertyName() + "'.", request, List.of());
 	}
 
 	/** {@code @Valid @RequestBody} and {@code @ModelAttribute} binding failures. */

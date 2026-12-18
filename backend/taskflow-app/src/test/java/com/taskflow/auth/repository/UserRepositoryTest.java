@@ -16,7 +16,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.taskflow.TestcontainersConfiguration;
-import com.taskflow.auth.entity.Role;
+import com.taskflow.common.security.Role;
 import com.taskflow.auth.entity.User;
 
 import jakarta.persistence.EntityManager;
