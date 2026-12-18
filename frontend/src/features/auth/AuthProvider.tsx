@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { login as loginRequest, logout as logoutRequest, refreshSession } from '../../api/auth'
 import { setSessionHandlers } from '../../api/client'
-import type { Role } from '../../api/types'
+import type { LoginResponse, Role, User } from '../../api/types'
 import { AuthContext, type AuthContextValue, type AuthState } from './AuthContext'
 import { tokenStore } from './tokenStore'
 
@@ -36,11 +36,20 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
     clearSession()
   }, [clearSession])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const response = await loginRequest({ email, password })
-    tokenStore.set(response.accessToken)
-    setState({ status: 'authenticated', user: response.user })
+  const applySession = useCallback((session: LoginResponse) => {
+    tokenStore.set(session.accessToken)
+    setState({ status: 'authenticated', user: session.user })
   }, [])
+
+  const login = useCallback(
+    async (email: string, password: string) => applySession(await loginRequest({ email, password })),
+    [applySession],
+  )
+
+  const updateUser = useCallback(
+    (user: User) => setState((current) => (current.status === 'authenticated' ? { status: 'authenticated', user } : current)),
+    [],
+  )
 
   useEffect(() => {
     setSessionHandlers({
@@ -72,8 +81,10 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
       login,
       logout,
       hasRole: (...roles: Role[]) => state.status === 'authenticated' && roles.includes(state.user.role),
+      updateUser,
+      applySession,
     }),
-    [state, login, logout],
+    [state, login, logout, updateUser, applySession],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

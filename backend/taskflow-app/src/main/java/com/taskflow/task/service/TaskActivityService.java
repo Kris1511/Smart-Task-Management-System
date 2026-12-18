@@ -27,9 +27,10 @@ import com.taskflow.task.entity.TaskStatus;
 import com.taskflow.task.repository.TaskCommentRepository;
 import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
+import com.taskflow.task.api.TaskNotificationEvent.Kind;
 import com.taskflow.task.service.TaskService.Loaded;
 
-/** Comments (FR-09), history and per-project progress. Same access rules as {@link TaskService}. */
+/** Comments (FR-06), history and per-project progress. Same access rules as {@link TaskService}. */
 @Service
 public class TaskActivityService {
 
@@ -66,6 +67,7 @@ public class TaskActivityService {
 		Loaded loaded = taskService.load(taskId, actor);
 		TaskService.requireWritable(loaded);
 		TaskComment comment = comments.saveAndFlush(new TaskComment(taskId, actor.id(), body.trim(), taskService.now()));
+		taskService.notify(Kind.COMMENTED, loaded.task(), actor, null, null, comment.getBody(), List.of());
 		return toResponse(comment, users.findByIds(List.of(actor.id())));
 	}
 

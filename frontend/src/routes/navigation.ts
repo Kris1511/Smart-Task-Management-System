@@ -28,7 +28,7 @@ export const MAIN_NAV: NavItem[] = [
   { label: 'Analytics', to: '/analytics', icon: BarChart3 },
   { label: 'Calendar', to: '/calendar', icon: CalendarDays },
   { label: 'Team Members', to: '/team', icon: Users },
-  { label: 'Reports', to: '/reports', icon: FileText },
+  { label: 'Reports', to: '/reports', icon: FileText, roles: ['ADMIN', 'PROJECT_MANAGER'] },
   { label: 'User Management', to: '/admin/users', icon: ShieldCheck, roles: ['ADMIN'] },
 ]
 

@@ -7,7 +7,61 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 ✅ (2026-12-18) · 7 ✅ (2026-12-18) · 8 next.
+
+Phase 7 notes:
+- Every navigation screen now works on live data: Analytics, Calendar, Team Members, Reports, Notifications,
+  Profile, Settings and Help. The Phase 1 placeholder component `UpcomingFeature` is no longer used.
+- Team, Analytics and Reports live in the `dashboard` module, which still owns no tables: it composes
+  `ProjectDirectory` (new: `memberships`, project status and dates in `ProjectInfo`), `TaskStatistics` (new:
+  open load per assignee, counts per project, created/completed times, tasks open during a period) and
+  `UserDirectory`. Phase 8 turns these interfaces into service clients.
+- Scope is the dashboard's everywhere: ADMIN sees every live project, everyone else the live projects they
+  belong to; a `projectId` outside that scope is 404. Reports are ADMIN/PM only, guarded by the URL rule,
+  `@PreAuthorize` and the service.
+- Periods are calendar dates in the viewer's time zone (max 366 days; daily points up to 92 days, then weekly).
+  "Completed" uses each task's current `completedAt` (set while a task is DONE): a reopened task stops
+  counting, and one finished again counts once, at its last completion. History-based counts can come later.
+- CSV exports neutralise spreadsheet formulas (leading `= + - @`, tab, CR get a `'`), use RFC 4180 quoting
+  and a UTF-8 BOM, and are capped at 10,000 task rows. Downloads go through the API client (Bearer token),
+  so `Content-Disposition` is now exposed to CORS clients; a failed download shows the server's message.
+- Profile: users edit their own name and job title (`PATCH /api/auth/me`) and change their password
+  (`POST /api/auth/me/password`), which revokes every other session (`PASSWORD_CHANGED`, V6) and counts wrong
+  current passwords against the sign-in rate limit. `ApiException.withFieldError` lets a business-rule 400
+  name its field, so forms no longer match on message text.
+- Settings: per-user notification preferences (V7 `notification_mutes`; assignment notifications are always
+  on) and a device-only "week starts on" choice for the calendar (localStorage, not sent to the server).
+- Calendar: month/week/day views over `GET /api/tasks` with `dueFrom`/`dueTo` (one page of 100; a notice says
+  when there are more).
+- Trend chart colours are categorical slots 7 and 6 (violet, green), so they never repeat a task-status colour
+  on the same page; validated with the data-viz palette validator. Every chart has a text or table twin.
+- Analytics, Team and Reports are code-split; their queries sit under the dashboard query key, so task and
+  project writes refresh them. Main bundle 476 kB (Recharts loads only with chart pages).
+- Fixed on the way: Team paging computed the offset in `int`, so a huge `page` returned 500 (now `long`).
+  The browser walkthrough found the calendar month grid widening the whole page on phones (hidden labels
+  escaped its scroll area; fixed with `relative`), and notification checkboxes that only flipped after the
+  server answered (now optimistic, rolled back on error, re-read after the last save).
+- The dev-only demo adapter (`npm run dev:demo`) answers 501 for every endpoint added since Phase 3.
+
+Phase 6 notes:
+- SRS mapping: dashboard = FR-07, notifications = FR-08. Code comments from Phase 5 cited shifted FR numbers;
+  corrected to FR-05 (tasks), FR-06 (status, comments), FR-09 (filters).
+- New read-only contracts so modules stay separable for Phase 8: `task.api.TaskStatistics` (counts, activity
+  times, tasks due soon) and `ProjectDirectory.visibleLiveProjects` / `memberUserIds`. The dashboard module
+  only composes them with `auth.api.UserDirectory`; it has no tables of its own.
+- Metric definitions are in API_CONTRACTS (Dashboard). Utilization = active team members with ≥ 1 open task ÷
+  active team members — a simple, explainable proxy; there is no effort/capacity data to do better.
+- The browser sends its IANA time zone (`tz`); "today", at-risk end dates and the activity heatmap use it.
+- The task module publishes `TaskNotificationEvent`; the notification module handles it after commit
+  (`@TransactionalEventListener(AFTER_COMMIT)` + `REQUIRES_NEW`), so a rolled-back change never notifies and
+  a notification failure never undoes a task change. In Phase 8 this becomes a message or internal call.
+- Due-soon reminders: a scheduler (every 15 min, `taskflow.notifications.due-soon.*`, off in tests) notifies
+  the assignee once per task and due time (unique `dedupe_key`, safe with several app instances). Tasks in
+  archived projects and deactivated assignees are skipped.
+- The header badge polls the unread count every 60 s while the tab is visible (no WebSocket/SSE in the MVP).
+- Task and project writes invalidate the cached dashboard query in the browser.
+- Projects, project detail, users and notifications pages are now code-split with one `lazyPage` helper;
+  the main bundle dropped from 505 kB to 449 kB.
 
 Phase 5 notes:
 - Task module (`com.taskflow.task`) reads projects only through `project.api.ProjectDirectory`, which wraps

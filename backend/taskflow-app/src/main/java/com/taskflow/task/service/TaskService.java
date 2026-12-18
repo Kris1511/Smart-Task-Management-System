@@ -3,6 +3,7 @@ package com.taskflow.task.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -27,6 +29,8 @@ import com.taskflow.common.web.PageQuery;
 import com.taskflow.common.web.PageResponse;
 import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.project.api.ProjectRef;
+import com.taskflow.task.api.TaskNotificationEvent;
+import com.taskflow.task.api.TaskNotificationEvent.Kind;
 import com.taskflow.task.dto.TaskDtos.CreateTaskRequest;
 import com.taskflow.task.dto.TaskDtos.PersonRef;
 import com.taskflow.task.dto.TaskDtos.ProjectSummary;
@@ -41,7 +45,7 @@ import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
 
 /**
- * Tasks (FR-08, FR-09, FR-11). Access follows the task's project ({@link ProjectDirectory}):
+ * Tasks (FR-05, FR-06, FR-09). Access follows the task's project ({@link ProjectDirectory}):
  * <ul>
  * <li><b>view, comment</b> — anyone who can view the project; others get 404 for the task;</li>
  * <li><b>create, edit, assign, delete</b> — the project's managers (ADMIN, or PROJECT_MANAGER with
@@ -62,14 +66,16 @@ public class TaskService {
 	private final TaskEventRepository events;
 	private final ProjectDirectory projects;
 	private final UserDirectory users;
+	private final ApplicationEventPublisher publisher;
 	private final Clock clock;
 
 	public TaskService(TaskRepository tasks, TaskEventRepository events, ProjectDirectory projects, UserDirectory users,
-			Clock clock) {
+			ApplicationEventPublisher publisher, Clock clock) {
 		this.tasks = tasks;
 		this.events = events;
 		this.projects = projects;
 		this.users = users;
+		this.publisher = publisher;
 		this.clock = clock;
 	}
 
@@ -95,6 +101,9 @@ public class TaskService {
 		task.setDueAt(micros(request.dueAt()));
 		tasks.saveAndFlush(task);
 		record(task, actor, TaskEventType.CREATED, null, null, now);
+		if (task.getAssigneeUserId() != null) {
+			notify(Kind.ASSIGNED, task, actor, null, null, null, List.of());
+		}
 		return toResponses(List.of(task), actor, Map.of(project.id(), project)).get(0);
 	}
 
@@ -143,6 +152,9 @@ public class TaskService {
 		requireWritable(loaded);
 		Task task = loaded.task();
 		Instant now = now();
+		List<String> changes = new ArrayList<>();
+		Long previousAssignee = task.getAssigneeUserId();
+		TaskStatus previousStatus = task.getStatus();
 
 		String title = request.title().trim();
 		String description = blankToNull(request.description());
@@ -150,6 +162,7 @@ public class TaskService {
 			task.setTitle(title);
 			task.setDescription(description);
 			record(task, actor, TaskEventType.DETAILS_CHANGED, null, null, now);
+			changes.add("details");
 		}
 		if (!Objects.equals(request.assigneeUserId(), task.getAssigneeUserId())) {
 			checkAssignee(task.getProjectId(), request.assigneeUserId());
@@ -165,13 +178,30 @@ public class TaskService {
 			record(task, actor, TaskEventType.PRIORITY_CHANGED, task.getPriority().name(), request.priority().name(),
 					now);
 			task.setPriority(request.priority());
+			changes.add("priority");
 		}
 		Instant dueAt = micros(request.dueAt());
 		if (!Objects.equals(dueAt, task.getDueAt())) {
 			record(task, actor, TaskEventType.DUE_DATE_CHANGED, str(task.getDueAt()), str(dueAt), now);
 			task.setDueAt(dueAt);
+			changes.add("due date");
 		}
 		tasks.saveAndFlush(task);
+
+		boolean reassigned = !Objects.equals(previousAssignee, task.getAssigneeUserId());
+		if (reassigned && task.getAssigneeUserId() != null) {
+			notify(Kind.ASSIGNED, task, actor, previousAssignee, null, null, List.of());
+		}
+		if (reassigned && previousAssignee != null) {
+			notify(Kind.UNASSIGNED, task, actor, previousAssignee, null, null, List.of());
+		}
+		if (previousStatus != task.getStatus()) {
+			notify(Kind.STATUS_CHANGED, task, actor, null, previousStatus.name(), task.getStatus().name(), List.of());
+		}
+		// A new assignee already hears about the task as a whole.
+		if (!changes.isEmpty() && !reassigned) {
+			notify(Kind.UPDATED, task, actor, null, null, null, changes);
+		}
 		return toResponse(loaded, actor);
 	}
 
@@ -186,9 +216,11 @@ public class TaskService {
 		requireWritable(loaded);
 		if (status != task.getStatus()) {
 			Instant now = now();
-			record(task, actor, TaskEventType.STATUS_CHANGED, task.getStatus().name(), status.name(), now);
+			String previous = task.getStatus().name();
+			record(task, actor, TaskEventType.STATUS_CHANGED, previous, status.name(), now);
 			task.setStatus(status, now);
 			tasks.saveAndFlush(task);
+			notify(Kind.STATUS_CHANGED, task, actor, null, previous, status.name(), List.of());
 		}
 		return toResponse(loaded, actor);
 	}
@@ -235,6 +267,13 @@ public class TaskService {
 		if (!active || !projects.isMember(projectId, assigneeUserId)) {
 			throw new BadRequestException("The assignee must be an active member of the task's project.");
 		}
+	}
+
+	/** Published inside the transaction; notification listeners run only after it commits. */
+	void notify(Kind kind, Task task, CurrentUser actor, Long previousAssignee, String oldValue, String newValue,
+			List<String> changes) {
+		publisher.publishEvent(new TaskNotificationEvent(kind, task.getId(), task.getTitle(), actor.id(),
+				task.getAssigneeUserId(), previousAssignee, task.getReporterUserId(), oldValue, newValue, changes));
 	}
 
 	private void record(Task task, CurrentUser actor, TaskEventType type, String oldValue, String newValue,

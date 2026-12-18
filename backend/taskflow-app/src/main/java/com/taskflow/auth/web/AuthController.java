@@ -3,16 +3,20 @@ package com.taskflow.auth.web;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.taskflow.auth.dto.AuthDtos.AuthResponse;
+import com.taskflow.auth.dto.AuthDtos.ChangePasswordRequest;
 import com.taskflow.auth.dto.AuthDtos.LoginRequest;
+import com.taskflow.auth.dto.AuthDtos.UpdateProfileRequest;
 import com.taskflow.auth.dto.AuthDtos.UserResponse;
 import com.taskflow.auth.service.AuthService;
 import com.taskflow.auth.service.AuthService.Session;
+import com.taskflow.auth.service.ProfileService;
 import com.taskflow.common.error.Exceptions.UnauthorizedException;
 import com.taskflow.common.security.CurrentUser;
 
@@ -29,10 +33,12 @@ import jakarta.validation.Valid;
 public class AuthController {
 
 	private final AuthService auth;
+	private final ProfileService profile;
 	private final RefreshCookies cookies;
 
-	public AuthController(AuthService auth, RefreshCookies cookies) {
+	public AuthController(AuthService auth, ProfileService profile, RefreshCookies cookies) {
 		this.auth = auth;
+		this.profile = profile;
 		this.cookies = cookies;
 	}
 
@@ -61,6 +67,20 @@ public class AuthController {
 	@GetMapping("/me")
 	public UserResponse me(CurrentUser user) {
 		return auth.currentUser(user.id());
+	}
+
+	/** Edit your own name and job title. */
+	@PatchMapping("/me")
+	public UserResponse updateProfile(@Valid @RequestBody UpdateProfileRequest request, CurrentUser user) {
+		return profile.updateProfile(user.id(), request.fullName(), request.jobTitle());
+	}
+
+	/** Change your own password; every other session is signed out and this one gets a fresh session. */
+	@PostMapping("/me/password")
+	public ResponseEntity<AuthResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request,
+			CurrentUser user, HttpServletRequest http) {
+		return withSession(profile.changePassword(user.id(), request.currentPassword(), request.newPassword(),
+				http.getRemoteAddr()));
 	}
 
 	private ResponseEntity<AuthResponse> withSession(Session session) {

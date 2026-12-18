@@ -21,8 +21,13 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, Lo
 
 	List<ProjectMember> findByUserIdAndProjectIdIn(long userId, Collection<Long> projectIds);
 
+	List<ProjectMember> findByProjectIdIn(Collection<Long> projectIds);
+
 	@Query("select m.projectId as projectId, count(m) as members from ProjectMember m where m.projectId in :ids group by m.projectId")
 	List<MemberCount> countByProjectIds(@Param("ids") Collection<Long> projectIds);
+
+	@Query("select distinct m.userId from ProjectMember m where m.projectId in :ids")
+	List<Long> findUserIdsByProjectIds(@Param("ids") Collection<Long> projectIds);
 
 	interface MemberCount {
 		long getProjectId();

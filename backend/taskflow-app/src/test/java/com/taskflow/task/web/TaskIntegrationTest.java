@@ -16,7 +16,7 @@ import org.springframework.http.HttpHeaders;
 import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 
-/** FR-08 / FR-09: creating, viewing, editing, status changes and deleting tasks, and who may do each. */
+/** FR-05 / FR-06: creating, viewing, editing, status changes and deleting tasks, and who may do each. */
 class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test

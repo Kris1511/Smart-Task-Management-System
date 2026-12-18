@@ -13,6 +13,7 @@ import {
   updateProject,
 } from '../../api/projects'
 import type { ProjectInput, ProjectQuery, ProjectRole } from '../../api/types'
+import { dashboardKey } from '../dashboard/queries'
 import { tasksKey } from '../tasks/queries'
 
 /** Every project query lives under this key, so one invalidation refreshes lists, details and members. */
@@ -52,6 +53,7 @@ function useProjectMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
       Promise.all([
         queryClient.invalidateQueries({ queryKey: projectsKey }),
         queryClient.invalidateQueries({ queryKey: tasksKey }),
+        queryClient.invalidateQueries({ queryKey: dashboardKey }),
       ]),
   })
 }

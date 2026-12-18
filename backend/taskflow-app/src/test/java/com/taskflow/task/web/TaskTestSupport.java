@@ -11,7 +11,7 @@ import com.taskflow.auth.entity.User;
 import com.taskflow.support.IntegrationTestSupport;
 
 /** Helpers shared by the task tests. */
-abstract class TaskTestSupport extends IntegrationTestSupport {
+public abstract class TaskTestSupport extends IntegrationTestSupport {
 
 	protected MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request) {
 		return request.header(HttpHeaders.AUTHORIZATION, bearer(user));

@@ -157,4 +157,24 @@ describe('automatic session refresh', () => {
 
     expect(calls).toHaveLength(1)
   })
+
+  it('keeps the server message of a failed file download', async () => {
+    const body = { error: 'BAD_REQUEST', message: 'More than 10000 tasks match.' }
+    useServer(() => ({ status: 400, data: new Blob([JSON.stringify(body)], { type: 'application/json' }) }))
+
+    await expect(apiClient.get('/reports/tasks.csv', { responseType: 'blob' })).rejects.toMatchObject({
+      status: 400,
+      code: 'BAD_REQUEST',
+      message: 'More than 10000 tasks match.',
+    })
+  })
+
+  it('uses the generic message when a failed download has no JSON body', async () => {
+    useServer(() => ({ status: 500, data: new Blob(['<html>oops</html>'], { type: 'text/html' }) }))
+
+    await expect(apiClient.get('/reports/tasks.csv', { responseType: 'blob' })).rejects.toMatchObject({
+      status: 500,
+      message: 'The server encountered an error. Please try again later.',
+    })
+  })
 })

@@ -68,6 +68,105 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 			""")
 	List<OverdueCount> countOverdueByProject(@Param("projectIds") Collection<Long> projectIds, @Param("now") Instant now);
 
+	// --- statistics (dashboard) ---------------------------------------------------------
+
+	@Query("""
+			select t.status as status, count(t) as tasks from Task t
+			where t.deletedAt is null and t.projectId in :projectIds
+			group by t.status
+			""")
+	List<StatusTotal> countByStatus(@Param("projectIds") Collection<Long> projectIds);
+
+	@Query("""
+			select t.priority as priority, count(t) as tasks from Task t
+			where t.deletedAt is null and t.projectId in :projectIds
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			group by t.priority
+			""")
+	List<PriorityTotal> countOpenByPriority(@Param("projectIds") Collection<Long> projectIds);
+
+	@Query("""
+			select t.createdAt as createdAt, t.completedAt as completedAt from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.completedAt >= :since
+			""")
+	List<Completion> findCompletedSince(@Param("projectIds") Collection<Long> projectIds, @Param("since") Instant since);
+
+	@Query("""
+			select t.assigneeUserId as userId, count(t) as open,
+			       sum(case when t.dueAt < :now then 1 else 0 end) as overdue
+			from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.assigneeUserId is not null
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			group by t.assigneeUserId
+			""")
+	List<AssigneeTotal> countOpenByAssignee(@Param("projectIds") Collection<Long> projectIds, @Param("now") Instant now);
+
+	@Query("""
+			select t from Task t
+			where t.deletedAt is null and t.assigneeUserId is not null
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			  and t.dueAt >= :from and t.dueAt < :to
+			""")
+	List<Task> findOpenAssignedDueBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+	// --- analytics and reports ------------------------------------------------------------
+
+	@Query("""
+			select t.projectId as projectId, t.createdAt as at from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.createdAt >= :from and t.createdAt < :to
+			""")
+	List<ProjectInstant> findCreatedBetween(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to);
+
+	@Query("""
+			select t.projectId as projectId, t.completedAt as at from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.completedAt >= :from and t.completedAt < :to
+			""")
+	List<ProjectInstant> findCompletedBetween(@Param("projectIds") Collection<Long> projectIds,
+			@Param("from") Instant from, @Param("to") Instant to);
+
+	/** Tasks that were unfinished at some point in [from, to): created before {@code to}, not completed before {@code from}. */
+	@Query("""
+			select t from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.createdAt < :to
+			  and (t.completedAt is null or t.completedAt >= :from)
+			order by t.projectId, t.createdAt, t.id
+			""")
+	List<Task> findOpenDuring(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to, Pageable limit);
+
+	interface ProjectInstant {
+		long getProjectId();
+
+		Instant getAt();
+	}
+
+	interface StatusTotal {
+		TaskStatus getStatus();
+
+		long getTasks();
+	}
+
+	interface PriorityTotal {
+		TaskPriority getPriority();
+
+		long getTasks();
+	}
+
+	interface Completion {
+		Instant getCreatedAt();
+
+		Instant getCompletedAt();
+	}
+
+	interface AssigneeTotal {
+		long getUserId();
+
+		long getOpen();
+
+		Long getOverdue();
+	}
+
 	interface StatusCount {
 		long getProjectId();
 

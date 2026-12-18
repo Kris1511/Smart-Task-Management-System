@@ -82,6 +82,7 @@ type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: unknown) => {
+    await readBlobErrorBody(error)
     const apiError = toApiError(error)
     const config = error instanceof AxiosError ? (error.config as RetriableConfig | undefined) : undefined
     const path = config?.url ?? ''
@@ -108,6 +109,21 @@ apiClient.interceptors.response.use(
     return apiClient.request(config)
   },
 )
+
+/**
+ * File downloads ask for a Blob, so a failed one carries its JSON error body as a Blob too.
+ * Parse it, so the user sees the server's message rather than a generic one.
+ */
+async function readBlobErrorBody(error: unknown): Promise<void> {
+  const response = error instanceof AxiosError ? error.response : undefined
+  if (!(response?.data instanceof Blob)) return
+  try {
+    response.data = JSON.parse(await response.data.text())
+  } catch {
+    // Not JSON: the generic message for the status is used.
+    response.data = undefined
+  }
+}
 
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error

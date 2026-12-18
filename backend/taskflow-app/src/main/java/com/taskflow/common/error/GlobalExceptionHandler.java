@@ -51,7 +51,7 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<ApiErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-		ResponseEntity<ApiErrorResponse> response = build(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
+		ResponseEntity<ApiErrorResponse> response = build(ex.getStatus(), ex.getCode(), ex.getMessage(), request, ex.getFieldErrors());
 		return ResponseEntity.status(response.getStatusCode()).headers(ex.getHeaders()).body(response.getBody());
 	}
 

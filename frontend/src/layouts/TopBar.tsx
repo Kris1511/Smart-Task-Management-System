@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { Avatar } from '../components/ui/Avatar'
 import { IconButton } from '../components/ui/Button'
 import { useAuth } from '../features/auth/AuthContext'
+import { useUnreadNotificationCount } from '../features/notifications/queries'
 import { useDismiss } from '../hooks/useDismiss'
 import { firstName, ROLE_LABELS } from '../utils/format'
 
@@ -51,14 +52,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
         </div>
       </form>
 
-      <Link
-        to="/notifications"
-        aria-label="Notifications"
-        title="Notifications"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink-muted transition-colors hover:bg-page hover:text-ink"
-      >
-        <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-      </Link>
+      <NotificationBell />
 
       {user && <UserMenu fullName={user.fullName} email={user.email} roleLabel={ROLE_LABELS[user.role]} />}
     </header>
@@ -126,6 +120,30 @@ function MenuLink({ to, icon, label, onSelect }: { to: string; icon: ReactNode; 
     >
       <span aria-hidden="true">{icon}</span>
       {label}
+    </Link>
+  )
+}
+
+/** Bell with the unread count, refreshed every minute while the tab is visible. */
+function NotificationBell() {
+  const { data: unread = 0 } = useUnreadNotificationCount()
+  const label = unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'
+  return (
+    <Link
+      to="/notifications"
+      aria-label={label}
+      title={label}
+      className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink-muted transition-colors hover:bg-page hover:text-ink"
+    >
+      <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
+      {unread > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute -top-1 -right-1 min-w-5 rounded-full bg-critical px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular-nums"
+        >
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
     </Link>
   )
 }

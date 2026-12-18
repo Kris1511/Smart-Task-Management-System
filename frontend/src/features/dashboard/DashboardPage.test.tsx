@@ -9,11 +9,12 @@ import { intensityStep } from './heatmap'
 // Pre-load the lazily imported page so tests measure the page, not module loading.
 import './DashboardPage'
 
-vi.mock('../../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
+vi.mock('../../api/dashboard', () => ({ fetchDashboardSummary: vi.fn(), browserTimeZone: () => 'Asia/Kolkata' }))
 
 function summary(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
   return {
     generatedAt: '2026-12-17T10:00:00Z',
+    timeZone: 'Asia/Kolkata',
     kpis: { activeProjects: 4, utilizationRate: 0.5, averageCompletionDays: 2.5, atRiskProjects: 1 },
     overdueTasks: 3,
     statusDistribution: [
@@ -37,7 +38,7 @@ function summary(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
         { date: '2026-12-16', hour: 14, count: 2 },
       ],
     },
-    teamWorkload: [{ userId: 9, fullName: 'Kim Lee', jobTitle: 'Developer', activeTasks: 8, overdueTasks: 2, status: 'HIGH' }],
+    teamWorkload: [{ userId: 9, fullName: 'Kim Lee', jobTitle: 'Developer', active: true, activeTasks: 8, overdueTasks: 2, status: 'HIGH' }],
     ...overrides,
   }
 }
@@ -68,6 +69,39 @@ describe('DashboardPage', () => {
     const workload = screen.getByRole('table', { name: /team workload/i })
     expect(within(workload).getByText('Kim Lee')).toBeInTheDocument()
     expect(within(workload).getByText('High load')).toBeInTheDocument()
+  })
+
+  it("asks for the summary in the viewer's time zone", async () => {
+    vi.mocked(fetchDashboardSummary).mockResolvedValue(summary())
+    renderApp('/dashboard', 'EMPLOYEE')
+    await screen.findByRole('list', { name: /key metrics/i })
+    expect(fetchDashboardSummary).toHaveBeenCalledWith('Asia/Kolkata')
+  })
+
+  it('says how each metric is calculated', async () => {
+    vi.mocked(fetchDashboardSummary).mockResolvedValue(summary())
+    renderApp('/dashboard', 'EMPLOYEE')
+    const kpis = await screen.findByRole('list', { name: /key metrics/i })
+    expect(within(kpis).getByText('Team members with open tasks')).toBeInTheDocument()
+    expect(within(kpis).getByText('Tasks finished in the last 30 days')).toBeInTheDocument()
+    expect(within(kpis).getByText('Overdue tasks or past end date')).toBeInTheDocument()
+  })
+
+  it('marks deactivated people who still hold open tasks', async () => {
+    vi.mocked(fetchDashboardSummary).mockResolvedValue(
+      summary({
+        teamWorkload: [
+          { userId: 9, fullName: 'Kim Lee', jobTitle: null, active: false, activeTasks: 2, overdueTasks: 0, status: 'BALANCED' },
+          { userId: 10, fullName: 'Ola Berg', jobTitle: null, active: true, activeTasks: 1, overdueTasks: 0, status: 'LIGHT' },
+        ],
+      }),
+    )
+    renderApp('/dashboard', 'PROJECT_MANAGER')
+    const workload = await screen.findByRole('table', { name: /team workload/i })
+    const kim = within(workload).getByText('Kim Lee').closest('tr')!
+    const ola = within(workload).getByText('Ola Berg').closest('tr')!
+    expect(within(kim).getByText('Inactive')).toBeInTheDocument()
+    expect(within(ola).queryByText('Inactive')).not.toBeInTheDocument()
   })
 
   it('labels metrics that cannot be calculated instead of inventing a number', async () => {

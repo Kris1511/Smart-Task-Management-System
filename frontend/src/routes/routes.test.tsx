@@ -8,8 +8,22 @@ import { getTask, listTaskComments, listTaskHistory, listTasks } from '../api/ta
 import { listUsers } from '../api/users'
 import { testTask } from '../test/fixtures'
 import { renderApp } from '../test/renderApp'
+// Load the lazy pages up front, so a test's wait covers rendering, not compiling the module.
+import '../features/admin/UsersPage'
+import '../features/analytics/AnalyticsPage'
+import '../features/dashboard/DashboardPage'
+import '../features/notifications/NotificationsPage'
+import '../features/projects/ProjectsPage'
+import '../features/reports/ReportsPage'
+import '../features/tasks/TaskDetailPage'
+import '../features/tasks/TasksPage'
+import '../features/team/TeamPage'
 
-vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
+vi.mock('../api/dashboard', () => ({ fetchDashboardSummary: vi.fn(), browserTimeZone: () => 'Asia/Kolkata' }))
+// Pages are kept loading; their behaviour has its own tests.
+vi.mock('../api/analytics', () => ({ fetchAnalytics: vi.fn(() => new Promise(() => {})) }))
+vi.mock('../api/team', () => ({ listTeam: vi.fn(() => new Promise(() => {})) }))
+vi.mock('../api/reports', () => ({ fetchProjectReport: vi.fn(() => new Promise(() => {})), downloadReport: vi.fn() }))
 vi.mock('../api/users', () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), resetUserPassword: vi.fn() }))
 vi.mock('../api/projects', () => ({ listProjects: vi.fn(), getProject: vi.fn(), listProjectMembers: vi.fn() }))
 vi.mock('../api/tasks', () => ({
@@ -19,7 +33,13 @@ vi.mock('../api/tasks', () => ({
   listTaskHistory: vi.fn(),
   getProjectProgress: vi.fn(),
 }))
-vi.mock('../api/auth', () => ({ login: vi.fn(), logout: vi.fn(), refreshSession: vi.fn() }))
+vi.mock('../api/auth', () => ({
+  login: vi.fn(),
+  logout: vi.fn(),
+  refreshSession: vi.fn(),
+  updateProfile: vi.fn(),
+  changePassword: vi.fn(),
+}))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -53,6 +73,11 @@ describe('route protection', () => {
     expect(screen.queryByRole('heading', { name: /user management/i })).not.toBeInTheDocument()
   })
 
+  it('blocks employees from reports', async () => {
+    renderApp('/reports', 'EMPLOYEE')
+    expect(await screen.findByText(/you don't have access to this page/i)).toBeInTheDocument()
+  })
+
   it('allows admins into user management', async () => {
     renderApp('/admin/users', 'ADMIN')
     expect(await screen.findByRole('heading', { name: /user management/i })).toBeInTheDocument()
@@ -65,10 +90,11 @@ describe('route protection', () => {
 })
 
 describe('navigation', () => {
-  it('shows the admin entry only to admins', async () => {
+  it('shows the admin and report entries by role', async () => {
     renderApp('/help', 'EMPLOYEE')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(within(nav).queryByRole('link', { name: /user management/i })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: /reports/i })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: /dashboard/i })).toBeInTheDocument()
   })
 

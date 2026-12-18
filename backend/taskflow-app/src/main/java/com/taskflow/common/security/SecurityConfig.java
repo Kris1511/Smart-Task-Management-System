@@ -44,6 +44,7 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers("/error").permitAll()
 						.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name())
+						.requestMatchers("/api/reports/**").hasAnyRole(Role.ADMIN.name(), Role.PROJECT_MANAGER.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(oauth -> oauth
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
@@ -85,7 +86,8 @@ public class SecurityConfig {
 			config.setAllowedOrigins(origins);
 			config.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 			config.setAllowedHeaders(java.util.List.of("Authorization", "Content-Type", "X-Request-Id"));
-			config.setExposedHeaders(java.util.List.of("X-Request-Id", "Retry-After", "Location"));
+			// Content-Disposition carries the file name of report downloads.
+			config.setExposedHeaders(java.util.List.of("X-Request-Id", "Retry-After", "Location", "Content-Disposition"));
 			config.setAllowCredentials(true);
 			config.setMaxAge(3600L);
 			source.registerCorsConfiguration("/api/**", config);

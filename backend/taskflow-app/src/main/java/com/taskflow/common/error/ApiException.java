@@ -1,7 +1,12 @@
 package com.taskflow.common.error;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+
+import com.taskflow.common.error.ApiErrorResponse.FieldErrorDetail;
 
 /**
  * Base class for expected business errors. The message is returned to the client,
@@ -13,6 +18,7 @@ public abstract class ApiException extends RuntimeException {
 	private final HttpStatus status;
 	private final String code;
 	private final HttpHeaders headers = new HttpHeaders();
+	private final List<FieldErrorDetail> fieldErrors = new ArrayList<>();
 
 	protected ApiException(HttpStatus status, String code, String message) {
 		super(message);
@@ -24,6 +30,16 @@ public abstract class ApiException extends RuntimeException {
 	public ApiException withHeader(String name, String value) {
 		headers.add(name, value);
 		return this;
+	}
+
+	/** Marks a request field as the cause, so forms can show the message next to it; returns this. */
+	public ApiException withFieldError(String field, String message) {
+		fieldErrors.add(new FieldErrorDetail(field, message));
+		return this;
+	}
+
+	public List<FieldErrorDetail> getFieldErrors() {
+		return List.copyOf(fieldErrors);
 	}
 
 	public HttpStatus getStatus() {

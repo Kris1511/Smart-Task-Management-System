@@ -15,7 +15,7 @@ import org.springframework.http.HttpHeaders;
 import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 
-/** FR-09 comments, and how project membership changes affect tasks. */
+/** FR-06 comments, and how project membership changes affect tasks. */
 class TaskActivityIntegrationTest extends TaskTestSupport {
 
 	@Test

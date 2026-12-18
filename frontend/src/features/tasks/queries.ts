@@ -11,6 +11,7 @@ import {
   listTasks,
   updateTask,
 } from '../../api/tasks'
+import { dashboardKey } from '../dashboard/queries'
 import type { CreateTaskInput, TaskInput, TaskQuery, TaskStatus } from '../../api/types'
 
 /** Every task query (lists, details, comments, history, progress) lives under this key. */
@@ -55,7 +56,11 @@ function useTaskMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) 
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: tasksKey }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: tasksKey }),
+        queryClient.invalidateQueries({ queryKey: dashboardKey }),
+      ]),
   })
 }
 
@@ -75,7 +80,10 @@ export function useDeleteTask() {
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: [...tasksKey, 'list'], type: 'inactive' })
       queryClient.removeQueries({ queryKey: [...tasksKey, 'progress'], type: 'inactive' })
-      return queryClient.invalidateQueries({ queryKey: tasksKey, refetchType: 'none' })
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: tasksKey, refetchType: 'none' }),
+        queryClient.invalidateQueries({ queryKey: dashboardKey }),
+      ])
     },
   })
 }

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Role, User } from '../../api/types'
+import type { LoginResponse, Role, User } from '../../api/types'
 
 /**
  * `loading` only exists at start-up while the app tries to restore the session
@@ -16,6 +16,10 @@ export interface AuthContextValue {
   /** Ends the session on the server, then clears local state. Never rejects. */
   logout: () => Promise<void>
   hasRole: (...roles: Role[]) => boolean
+  /** After the user edits their own profile. */
+  updateUser: (user: User) => void
+  /** After the server issued a new session for this browser (e.g. a password change). */
+  applySession: (session: LoginResponse) => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

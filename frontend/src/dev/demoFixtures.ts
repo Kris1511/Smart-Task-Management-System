@@ -50,6 +50,7 @@ export function buildDemoDashboard(now = new Date()): DashboardSummary {
 
   return {
     generatedAt: now.toISOString(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     kpis: { activeProjects: 12, utilizationRate: 0.78, averageCompletionDays: 3.2, atRiskProjects: 2 },
     overdueTasks: 9,
     statusDistribution: [
@@ -73,11 +74,11 @@ export function buildDemoDashboard(now = new Date()): DashboardSummary {
       cells,
     },
     teamWorkload: [
-      { userId: 11, fullName: 'Demo Person A', jobTitle: 'Product Manager', activeTasks: 12, overdueTasks: 1, status: 'BALANCED' },
-      { userId: 12, fullName: 'Demo Person B', jobTitle: 'UX Researcher', activeTasks: 6, overdueTasks: 0, status: 'LIGHT' },
-      { userId: 13, fullName: 'Demo Person C', jobTitle: 'Frontend Developer', activeTasks: 15, overdueTasks: 4, status: 'HIGH' },
-      { userId: 14, fullName: 'Demo Person D', jobTitle: 'Backend Developer', activeTasks: 19, overdueTasks: 6, status: 'OVERLOADED' },
-      { userId: 15, fullName: 'Demo Person E', jobTitle: 'QA Specialist', activeTasks: 10, overdueTasks: 1, status: 'BALANCED' },
+      { userId: 11, fullName: 'Demo Person A', jobTitle: 'Product Manager', active: true, activeTasks: 12, overdueTasks: 1, status: 'BALANCED' },
+      { userId: 12, fullName: 'Demo Person B', jobTitle: 'UX Researcher', active: true, activeTasks: 6, overdueTasks: 0, status: 'LIGHT' },
+      { userId: 13, fullName: 'Demo Person C', jobTitle: 'Frontend Developer', active: true, activeTasks: 15, overdueTasks: 4, status: 'HIGH' },
+      { userId: 14, fullName: 'Demo Person D', jobTitle: 'Backend Developer', active: true, activeTasks: 19, overdueTasks: 6, status: 'OVERLOADED' },
+      { userId: 15, fullName: 'Demo Person E', jobTitle: 'QA Specialist', active: true, activeTasks: 10, overdueTasks: 1, status: 'BALANCED' },
     ],
   }
 }

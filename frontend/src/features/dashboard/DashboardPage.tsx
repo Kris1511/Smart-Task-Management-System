@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { FolderPlus, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 import { ApiError } from '../../api/client'
-import { fetchDashboardSummary } from '../../api/dashboard'
+import { browserTimeZone, fetchDashboardSummary } from '../../api/dashboard'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
@@ -17,9 +17,10 @@ import { dashboardQueryKey } from './queries'
 
 export function DashboardPage() {
   const { hasRole } = useAuth()
+  const timeZone = browserTimeZone()
   const query = useQuery({
-    queryKey: dashboardQueryKey,
-    queryFn: fetchDashboardSummary,
+    queryKey: dashboardQueryKey(timeZone),
+    queryFn: () => fetchDashboardSummary(timeZone),
     staleTime: 30_000,
   })
 

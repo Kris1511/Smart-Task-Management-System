@@ -5,6 +5,8 @@ import { ApiError } from '../../api/client'
 import type { Page, User } from '../../api/types'
 import { createUser, listUsers, resetUserPassword, updateUser } from '../../api/users'
 import { renderApp, TEST_USERS, testUser } from '../../test/renderApp'
+// Pre-load the lazily imported page so tests measure the page, not module loading.
+import './UsersPage'
 
 vi.mock('../../api/users', () => ({
   listUsers: vi.fn(),

@@ -1,2 +1,4 @@
-/** React Query keys for the dashboard. Invalidate after task/project writes (Phase 5+). */
-export const dashboardQueryKey = ['dashboard', 'summary'] as const
+/** Dashboard, team, analytics and report queries live under this key; task and project writes invalidate it. */
+export const dashboardKey = ['dashboard'] as const
+
+export const dashboardQueryKey = (timeZone: string) => [...dashboardKey, 'summary', timeZone] as const

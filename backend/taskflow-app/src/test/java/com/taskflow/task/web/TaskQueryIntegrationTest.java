@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 
-/** FR-11: task lists are scoped to visible projects and can be filtered, sorted and paged. */
+/** FR-09: task lists are scoped to visible projects and can be filtered, sorted and paged. */
 class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test

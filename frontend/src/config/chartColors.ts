@@ -26,3 +26,13 @@ export const PRIORITY_COLORS: Record<TaskPriority, string> = {
 
 /** Sequential ramp for heatmap intensity; index 0 is "no activity". */
 export const HEATMAP_RAMP = ['#eef1f6', '#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#1b64be', '#0e3d7e']
+
+/**
+ * Trend lines (Analytics: tasks created vs completed). Categorical slots 7 and 6, so they never echo a
+ * task-status colour shown on the same page. Validated on #ffffff: CVD ΔE 29.9, normal-vision ΔE 37.4,
+ * both ≥ 3:1 contrast.
+ */
+export const TREND_COLORS = {
+  created: '#6a4ce2',
+  completed: '#008a17',
+} as const

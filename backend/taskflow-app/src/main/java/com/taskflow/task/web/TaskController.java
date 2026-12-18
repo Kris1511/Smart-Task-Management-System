@@ -34,7 +34,7 @@ import com.taskflow.task.service.TaskService.TaskFilter;
 
 import jakarta.validation.Valid;
 
-/** /api/tasks — FR-08 (tasks), FR-09 (status, comments), FR-11 (filters). Every rule is enforced in the services. */
+/** /api/tasks — FR-05 (tasks), FR-06 (status, comments), FR-09 (filters). Every rule is enforced in the services. */
 @RestController
 @RequestMapping("/api/tasks")
 public class TaskController {

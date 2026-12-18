@@ -1,0 +1,33 @@
+package com.taskflow.notification.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+
+/** Runs the due-soon check periodically. Off when {@code taskflow.notifications.due-soon.enabled=false} (tests). */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+@ConditionalOnProperty(name = "taskflow.notifications.due-soon.enabled", havingValue = "true", matchIfMissing = true)
+public class DueSoonReminderScheduler {
+
+	private static final Logger log = LoggerFactory.getLogger(DueSoonReminderScheduler.class);
+
+	private final DueSoonReminderService reminders;
+
+	public DueSoonReminderScheduler(DueSoonReminderService reminders) {
+		this.reminders = reminders;
+	}
+
+	@Scheduled(initialDelayString = "${taskflow.notifications.due-soon.initial-delay:1m}",
+			fixedDelayString = "${taskflow.notifications.due-soon.interval:15m}")
+	public void run() {
+		try {
+			reminders.sendDueSoonReminders();
+		} catch (RuntimeException e) {
+			log.warn("Due-soon reminder run failed", e);
+		}
+	}
+}

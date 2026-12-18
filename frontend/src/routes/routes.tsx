@@ -1,21 +1,31 @@
 import { Navigate, type RouteObject } from 'react-router'
-import { UsersPage } from '../features/admin/UsersPage'
-import { AnalyticsPage } from '../features/analytics/AnalyticsPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { CalendarPage } from '../features/calendar/CalendarPage'
-import { LazyDashboardPage } from '../features/dashboard/LazyDashboardPage'
 import { HelpPage } from '../features/help/HelpPage'
-import { NotificationsPage } from '../features/notifications/NotificationsPage'
 import { ProfilePage } from '../features/profile/ProfilePage'
-import { ProjectDetailPage } from '../features/projects/ProjectDetailPage'
-import { ProjectsPage } from '../features/projects/ProjectsPage'
-import { ReportsPage } from '../features/reports/ReportsPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
-import { LazyTaskDetailPage, LazyTasksPage } from '../features/tasks/LazyTaskPages'
-import { TeamPage } from '../features/team/TeamPage'
 import { AppLayout } from '../layouts/AppLayout'
 import { NotFoundPage } from './ErrorPages'
 import { RequireAuth, RequireRole } from './guards'
+import { lazyPage } from './lazyPage'
+
+// Loaded on first visit (see lazyPage). Smaller pages are bundled with the app shell.
+const DashboardPage = lazyPage(() => import('../features/dashboard/DashboardPage').then((m) => m.DashboardPage), 'Loading dashboard…')
+const TasksPage = lazyPage(() => import('../features/tasks/TasksPage').then((m) => m.TasksPage), 'Loading tasks…')
+const TaskDetailPage = lazyPage(() => import('../features/tasks/TaskDetailPage').then((m) => m.TaskDetailPage), 'Loading task…')
+const ProjectsPage = lazyPage(() => import('../features/projects/ProjectsPage').then((m) => m.ProjectsPage), 'Loading projects…')
+const ProjectDetailPage = lazyPage(
+  () => import('../features/projects/ProjectDetailPage').then((m) => m.ProjectDetailPage),
+  'Loading project…',
+)
+const NotificationsPage = lazyPage(
+  () => import('../features/notifications/NotificationsPage').then((m) => m.NotificationsPage),
+  'Loading notifications…',
+)
+const AnalyticsPage = lazyPage(() => import('../features/analytics/AnalyticsPage').then((m) => m.AnalyticsPage), 'Loading analytics…')
+const TeamPage = lazyPage(() => import('../features/team/TeamPage').then((m) => m.TeamPage), 'Loading team members…')
+const ReportsPage = lazyPage(() => import('../features/reports/ReportsPage').then((m) => m.ReportsPage), 'Loading reports…')
+const UsersPage = lazyPage(() => import('../features/admin/UsersPage').then((m) => m.UsersPage), 'Loading users…')
 
 /** Route table (SRS §4 "Suggested React routes" plus the navigation screens). */
 export const routes: RouteObject[] = [
@@ -27,16 +37,20 @@ export const routes: RouteObject[] = [
         element: <AppLayout />,
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
-          { path: 'dashboard', element: <LazyDashboardPage /> },
-          { path: 'tasks', element: <LazyTasksPage /> },
-          { path: 'tasks/my', element: <LazyTasksPage mine /> },
-          { path: 'tasks/:taskId', element: <LazyTaskDetailPage /> },
+          { path: 'dashboard', element: <DashboardPage /> },
+          { path: 'tasks', element: <TasksPage /> },
+          { path: 'tasks/my', element: <TasksPage mine /> },
+          { path: 'tasks/:taskId', element: <TaskDetailPage /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/:projectId', element: <ProjectDetailPage /> },
           { path: 'analytics', element: <AnalyticsPage /> },
           { path: 'calendar', element: <CalendarPage /> },
           { path: 'team', element: <TeamPage /> },
-          { path: 'reports', element: <ReportsPage /> },
+          {
+            path: 'reports',
+            element: <RequireRole roles={['ADMIN', 'PROJECT_MANAGER']} />,
+            children: [{ index: true, element: <ReportsPage /> }],
+          },
           { path: 'notifications', element: <NotificationsPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'settings', element: <SettingsPage /> },

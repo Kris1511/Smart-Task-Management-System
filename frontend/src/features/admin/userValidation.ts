@@ -1,14 +1,7 @@
 import type { Role } from '../../api/types'
-import { EMAIL_PATTERN } from '../auth/validation'
+import { EMAIL_PATTERN, passwordError } from '../auth/validation'
 
-/** Mirrors the backend PasswordPolicy; the server check remains authoritative. */
-export function passwordError(password: string): string | undefined {
-  if (!password) return 'Password is required.'
-  if (password.length < 8 || password.length > 64) return 'Password must be 8–64 characters.'
-  if (new TextEncoder().encode(password).length > 72) return 'Password is too long.'
-  if (/^\p{L}+$/u.test(password) || /^\d+$/.test(password)) return 'Password must mix letters with numbers or symbols.'
-  return undefined
-}
+export { passwordError }
 
 export interface UserFormValues {
   fullName: string

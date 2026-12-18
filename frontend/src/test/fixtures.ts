@@ -1,4 +1,4 @@
-import type { Project, Task } from '../api/types'
+import type { Project, ProjectReportRow, Task, TeamMember } from '../api/types'
 
 /** A project as the API returns it, for component tests. */
 export function testProject(id: number, overrides: Partial<Project> = {}): Project {
@@ -41,6 +41,42 @@ export function testTask(id: number, overrides: Partial<Task> = {}): Task {
     canEdit: true,
     canChangeStatus: true,
     canComment: true,
+    ...overrides,
+  }
+}
+
+/** A team member as GET /api/team returns it. */
+export function testMember(userId: number, overrides: Partial<TeamMember> = {}): TeamMember {
+  return {
+    userId,
+    fullName: `Person ${userId}`,
+    email: `person${userId}@test.local`,
+    jobTitle: null,
+    role: 'EMPLOYEE',
+    active: true,
+    projects: [{ id: 1, name: 'Project 1', projectRole: 'MEMBER' }],
+    openTasks: 0,
+    overdueTasks: 0,
+    workload: 'LIGHT',
+    ...overrides,
+  }
+}
+
+/** A project row of analytics and reports. */
+export function testProjectRow(id: number, overrides: Partial<ProjectReportRow> = {}): ProjectReportRow {
+  return {
+    id,
+    name: `Project ${id}`,
+    status: 'ACTIVE',
+    startDate: null,
+    endDate: null,
+    total: 4,
+    done: 1,
+    open: 3,
+    overdue: 1,
+    progress: 0.25,
+    createdInPeriod: 2,
+    completedInPeriod: 1,
     ...overrides,
   }
 }

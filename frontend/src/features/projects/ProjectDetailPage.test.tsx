@@ -17,6 +17,8 @@ import { getProjectProgress, listTasks } from '../../api/tasks'
 import type { ProjectMember } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
 import { testProject, testTask } from '../../test/fixtures'
+// Pre-load the lazily imported page so tests measure the page, not module loading.
+import './ProjectDetailPage'
 
 vi.mock('../../api/projects', () => ({
   listProjects: vi.fn(),

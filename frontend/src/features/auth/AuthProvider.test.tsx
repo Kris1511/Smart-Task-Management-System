@@ -7,7 +7,7 @@ import { renderApp, TEST_USERS } from '../../test/renderApp'
 import { tokenStore } from './tokenStore'
 
 vi.mock('../../api/auth', () => ({ login: vi.fn(), logout: vi.fn(), refreshSession: vi.fn() }))
-vi.mock('../../api/dashboard', () => ({ fetchDashboardSummary: vi.fn() }))
+vi.mock('../../api/dashboard', () => ({ fetchDashboardSummary: vi.fn(), browserTimeZone: () => 'Asia/Kolkata' }))
 
 beforeEach(() => {
   vi.clearAllMocks()

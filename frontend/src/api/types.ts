@@ -321,6 +321,8 @@ export interface WorkloadRow {
   userId: number
   fullName: string
   jobTitle: string | null
+  /** False for a deactivated account that still holds open tasks. */
+  active: boolean
   activeTasks: number
   overdueTasks: number
   status: WorkloadStatus
@@ -328,6 +330,8 @@ export interface WorkloadRow {
 
 export interface DashboardSummary {
   generatedAt: string
+  /** The IANA time zone used for "today" and the activity buckets. */
+  timeZone: string
   kpis: DashboardKpis
   overdueTasks: number
   statusDistribution: StatusCount[]
@@ -335,3 +339,143 @@ export interface DashboardSummary {
   teamActivity: TeamActivity
   teamWorkload: WorkloadRow[]
 }
+
+// ---------------------------------------------------------------------------
+// Notifications — /api/notifications (always the caller's own)
+// ---------------------------------------------------------------------------
+
+export const NOTIFICATION_TYPES = [
+  'TASK_ASSIGNED',
+  'TASK_UNASSIGNED',
+  'TASK_STATUS_CHANGED',
+  'TASK_UPDATED',
+  'TASK_COMMENTED',
+  'TASK_DUE_SOON',
+] as const
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
+
+export interface AppNotification {
+  id: number
+  type: NotificationType
+  title: string
+  message: string
+  /** 'TASK' with the task ID in referenceId, or null. */
+  referenceType: 'TASK' | null
+  referenceId: number | null
+  read: boolean
+  createdAt: string
+}
+
+export interface NotificationPreference {
+  type: NotificationType
+  enabled: boolean
+  /** False for types that are always delivered (assignment changes). */
+  optional: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Team members — GET /api/team (people in the projects the caller can see)
+// ---------------------------------------------------------------------------
+
+export const TEAM_SORTS = ['name', 'openTasks', 'workload'] as const
+export type TeamSortField = (typeof TEAM_SORTS)[number]
+
+export interface TeamQuery {
+  q?: string
+  projectId?: number
+  page: number
+  size: number
+  sort?: `${TeamSortField},${'asc' | 'desc'}`
+}
+
+export interface MemberProject {
+  id: number
+  name: string
+  projectRole: ProjectRole
+}
+
+export interface TeamMember {
+  userId: number
+  fullName: string
+  email: string
+  jobTitle: string | null
+  role: Role
+  active: boolean
+  /** Only projects the caller can see. */
+  projects: MemberProject[]
+  /** Counted in the caller's visible projects (or the chosen one). */
+  openTasks: number
+  overdueTasks: number
+  workload: WorkloadStatus
+}
+
+// ---------------------------------------------------------------------------
+// Analytics and reports — GET /api/analytics, /api/reports/** (ADMIN, PROJECT_MANAGER)
+// Dates are calendar dates (`YYYY-MM-DD`) in the `tz` sent with the request.
+// ---------------------------------------------------------------------------
+
+export interface PeriodQuery {
+  from: string
+  to: string
+  tz: string
+  projectId?: number
+}
+
+export interface PeriodTotals {
+  /** Created / completed within the period. */
+  created: number
+  completed: number
+  /** Right now. */
+  open: number
+  overdue: number
+}
+
+/** One day, or a week starting at `start` (the last may be shorter). `end` is inclusive. */
+export interface TrendPoint {
+  start: string
+  end: string
+  created: number
+  completed: number
+}
+
+export interface ProjectReportRow {
+  id: number
+  name: string
+  status: ProjectStatus
+  startDate: string | null
+  endDate: string | null
+  /** Right now. */
+  total: number
+  done: number
+  open: number
+  overdue: number
+  /** done ÷ total (0–1); null for a project without tasks. */
+  progress: number | null
+  createdInPeriod: number
+  completedInPeriod: number
+}
+
+export interface AnalyticsSummary {
+  generatedAt: string
+  timeZone: string
+  from: string
+  to: string
+  granularity: 'DAY' | 'WEEK'
+  totals: PeriodTotals
+  trend: TrendPoint[]
+  statusDistribution: StatusCount[]
+  priorityDistribution: PriorityCount[]
+  projects: ProjectReportRow[]
+  workload: WorkloadRow[]
+}
+
+export interface ProjectReport {
+  generatedAt: string
+  timeZone: string
+  from: string
+  to: string
+  totals: PeriodTotals
+  projects: ProjectReportRow[]
+}
+
+export type ReportDownload = 'projects' | 'tasks'

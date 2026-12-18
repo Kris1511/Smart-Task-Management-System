@@ -72,4 +72,20 @@ public final class AuthDtos {
 			return "ResetPasswordRequest[password=***]";
 		}
 	}
+
+	/** The signed-in user's own editable details. Email and role are changed only by an administrator. */
+	public record UpdateProfileRequest(
+			@NotBlank @Size(max = 100) String fullName,
+			@Size(max = 100) String jobTitle) {
+	}
+
+	public record ChangePasswordRequest(
+			@NotBlank @Size(max = 128) String currentPassword,
+			@NotBlank @Size(min = 8, max = 64) String newPassword) {
+
+		@Override
+		public String toString() {
+			return "ChangePasswordRequest[currentPassword=***, newPassword=***]";
+		}
+	}
 }

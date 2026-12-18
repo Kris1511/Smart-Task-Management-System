@@ -27,7 +27,8 @@ They are served by the dev-only demo adapter (`npm run dev:demo`) so the UI can 
 }
 ```
 
-`fieldErrors` is present only for validation failures (400). `requestId` matches the `X-Request-Id`
+`fieldErrors` is present for validation failures (400) and for business-rule 400s tied to one input field
+(e.g. a wrong current password on `POST /api/auth/me/password` names `currentPassword`). `requestId` matches the `X-Request-Id`
 response header and the server log lines for that request (implemented in Phase 2). A client may send its
 own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is replaced.
 
@@ -151,6 +152,31 @@ No body. Revokes the cookie's sign-in session and clears the cookie. Always 204.
 ### `GET /api/auth/me` · authenticated
 
 200: the `user` object above. 401 if the account has since been deactivated.
+
+### `PATCH /api/auth/me` · authenticated (Phase 7)
+
+Edits the caller's own profile. Role, email and active state cannot be changed here (ADMIN uses `/api/users`).
+
+```json
+{ "fullName": "Alex Employee", "jobTitle": "Frontend developer" }
+```
+
+`fullName` required, ≤ 100 chars (trimmed); `jobTitle` ≤ 100 chars, empty or omitted clears it. 200: the
+updated `user` object. 400 `VALIDATION_FAILED` otherwise.
+
+### `POST /api/auth/me/password` · authenticated (Phase 7)
+
+```json
+{ "currentPassword": "…", "newPassword": "…" }
+```
+
+200: same body as login, plus a **new** refresh cookie (`Cache-Control: no-store`). Every other sign-in session
+of the user is revoked (`PASSWORD_CHANGED`); the caller stays signed in with the new session.
+
+- 400 `BAD_REQUEST` `Current password is incorrect.` with `fieldErrors[0].field = "currentPassword"`. Counts as a
+  failed sign-in for rate limiting: **429** after 5 within 15 minutes.
+- 400 with `fieldErrors[0].field = "newPassword"` when the new password breaks the policy (8–64 characters,
+  letters mixed with numbers or symbols, at most 72 UTF-8 bytes) or equals the current one.
 
 ---
 
@@ -424,15 +450,19 @@ Deleted tasks are not counted.
 
 ---
 
-## Dashboard
+## Dashboard (implemented — Phase 6)
 
-### `GET /api/dashboard/summary` (planned — Phase 6) · authenticated
+### `GET /api/dashboard/summary?tz=Asia/Kolkata` · authenticated
 
-Scoped to the projects the caller can access (ADMIN: all projects). Cached per user (`dashboard:user:{userId}`, 30–60 s) from Phase 9.
+Computed from the projects the caller can see: **ADMIN** — every live (not archived) project; everyone
+else — live projects they are a member of. Archived projects and deleted tasks are never counted.
+`tz` is the viewer's IANA time zone (default `UTC`; anything else that is not a valid zone → **400**). It
+decides "today" and the activity buckets. Caching (`dashboard:user:{userId}`, 30–60 s) arrives in Phase 9.
 
 ```json
 {
-  "generatedAt": "2026-12-17T10:00:00Z",
+  "generatedAt": "2026-12-18T10:00:00Z",
+  "timeZone": "Asia/Kolkata",
   "kpis": {
     "activeProjects": 12,
     "utilizationRate": 0.78,
@@ -440,32 +470,177 @@ Scoped to the projects the caller can access (ADMIN: all projects). Cached per u
     "atRiskProjects": 2
   },
   "overdueTasks": 9,
-  "statusDistribution": [{ "status": "TODO", "count": 34 }],
-  "priorityDistribution": [{ "priority": "HIGH", "count": 27 }],
+  "statusDistribution": [{ "status": "TODO", "count": 34 }, …],
+  "priorityDistribution": [{ "priority": "LOW", "count": 4 }, …],
   "teamActivity": {
-    "from": "2026-12-11",
-    "to": "2026-12-17",
+    "from": "2026-12-12",
+    "to": "2026-12-18",
     "totalEvents": 152,
     "changeVsPreviousPeriod": 0.08,
     "cells": [{ "date": "2026-12-15", "hour": 9, "count": 4 }]
   },
   "teamWorkload": [
-    { "userId": 11, "fullName": "…", "jobTitle": "Backend Developer", "activeTasks": 19, "overdueTasks": 6, "status": "OVERLOADED" }
+    { "userId": 11, "fullName": "…", "jobTitle": "Backend Developer", "active": true,
+      "activeTasks": 19, "overdueTasks": 6, "status": "OVERLOADED" }
   ]
 }
 ```
 
-Field definitions (to be confirmed when the backend is built in Phase 6):
+| Field | Definition |
+|---|---|
+| `activeProjects` | Visible live projects with status `ACTIVE` |
+| `utilizationRate` | Active team members (active accounts that are members of a visible project) with at least one unfinished task ÷ all active team members, 0–1. **Null** when there are no active members; the UI shows "Unavailable" |
+| `averageCompletionDays` | Mean days from task creation to completion, for tasks completed in the **last 30 days**, one decimal. **Null** when none were completed |
+| `atRiskProjects` | `ACTIVE` projects that have an overdue task, or whose `endDate` is before today (in `tz`) |
+| `overdueTasks` | Tasks not `DONE` whose `dueAt` has passed |
+| `statusDistribution` | Task count per status; all 5 statuses in workflow order (`TODO` → `BLOCKED`), including zeros |
+| `priorityDistribution` | Count of **unfinished** (not `DONE`) tasks per priority; all 4 priorities, `LOW` → `URGENT` |
+| `teamActivity` | Task history entries (created, edited, assigned, status changed, …) plus comments, from local midnight 6 days ago to the end of today in `tz`. `cells` lists only non-empty (local date, hour) buckets |
+| `teamActivity.changeVsPreviousPeriod` | `(this 7 days − previous 7 days) / previous`; **null** if the previous period had no activity |
+| `teamWorkload` | Members of visible projects plus anyone holding an unfinished task in them, busiest first (status, then open tasks, then name), at most 10 rows. A deactivated account is listed (`active: false`) only while it still holds unfinished tasks |
+| `teamWorkload.activeTasks` / `overdueTasks` | Unfinished / overdue tasks assigned to that person in the visible projects |
+| `teamWorkload.status` | `OVERLOADED`: ≥ 10 open or ≥ 3 overdue · `HIGH`: ≥ 6 open or ≥ 1 overdue · `BALANCED`: ≥ 2 open · otherwise `LIGHT` |
+
+---
+
+## Notifications (implemented — Phase 6) · authenticated, always the caller's own
+
+Created by the server when a task changes, **after** the change is saved. Nobody is notified about their own
+action, deactivated accounts are skipped, and so are users who switched that type off (see preferences).
+
+| Type | When | Who is told |
+|---|---|---|
+| `TASK_ASSIGNED` | A task is created with, or reassigned to, an assignee | The new assignee |
+| `TASK_UNASSIGNED` | A task is reassigned or unassigned | The previous assignee |
+| `TASK_STATUS_CHANGED` | The status changes (status endpoint or edit) | Assignee and reporter |
+| `TASK_UPDATED` | Title/description, priority or due date changes (without reassignment) | The assignee |
+| `TASK_COMMENTED` | A comment is added | Assignee and reporter |
+| `TASK_DUE_SOON` | An unfinished, assigned task in a live project is due within 24 hours (checked every 15 min) | The assignee — once per task and due time |
+
+Notification object:
+
+```json
+{
+  "id": 501, "type": "TASK_ASSIGNED", "title": "Task assigned to you",
+  "message": "Ravi Kumar assigned you “Build login page”.",
+  "referenceType": "TASK", "referenceId": 41,
+  "read": false, "createdAt": "2026-12-18T09:10:00Z"
+}
+```
+
+### `GET /api/notifications?unread=false&page=0&size=20`
+Newest first, paginated (`size` ≤ 100). `unread=true` lists only unread ones.
+
+### `GET /api/notifications/unread-count`
+`{ "count": 3 }` — the header badge polls this every 60 s while the tab is visible.
+
+### `PATCH /api/notifications/{id}/read`
+Marks one notification read (idempotent) and returns it. Another user's notification → **404**.
+
+### `POST /api/notifications/read-all`
+Marks all of the caller's notifications read: `{ "updated": 3 }`.
+
+### `GET /api/notifications/preferences` (Phase 7)
+All six types, in the order above, and whether the caller receives each:
+
+```json
+[{ "type": "TASK_ASSIGNED", "enabled": true, "optional": false },
+ { "type": "TASK_COMMENTED", "enabled": false, "optional": true }, …]
+```
+
+`TASK_ASSIGNED` and `TASK_UNASSIGNED` are always on (`optional: false`).
+
+### `PUT /api/notifications/preferences` (Phase 7)
+```json
+{ "preferences": [{ "type": "TASK_COMMENTED", "enabled": false }] }
+```
+Applies only the listed types (≤ 20 entries) and returns the full list as above. Switching off a type that is
+not optional → **400** `Assignment notifications cannot be switched off.` Stored as rows in `notification_mutes`
+(V7); no row means "on".
+
+---
+
+## Team members (implemented — Phase 7)
+
+### `GET /api/team?q=&projectId=&page=0&size=20&sort=name,asc` · authenticated
+
+Members of the projects the caller can see (ADMIN: every live project; others: live projects they belong to),
+one row per person. `projectId` narrows to one of those projects (**404** if the caller cannot see it).
+`q` matches name, email or job title (case-insensitive). `sort`: `name` (default), `openTasks` or `workload`,
+each `,asc|desc`; ties by name. `size` 1–100. Someone outside every visible project is never listed.
+
+```json
+{
+  "content": [{
+    "userId": 4, "fullName": "Asha Rao", "email": "asha@example.com", "jobTitle": "Developer",
+    "role": "EMPLOYEE", "active": true,
+    "projects": [{ "id": 1, "name": "Website relaunch", "projectRole": "MEMBER" }],
+    "openTasks": 7, "overdueTasks": 2, "workload": "HIGH"
+  }],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+`projects` lists only visible projects. `openTasks` / `overdueTasks` count unfinished / overdue tasks assigned
+to the person in those projects (or the chosen one); `workload` uses the dashboard rule. Adding someone to
+another project uses `POST /api/projects/{projectId}/members` (manage permission checked there).
+
+---
+
+## Analytics (implemented — Phase 7)
+
+### `GET /api/analytics?from=2026-11-19&to=2026-12-18&tz=Asia/Kolkata&projectId=` · authenticated
+
+Same project scope as the dashboard; `projectId` narrows to one visible project (**404** otherwise).
+`from`/`to` are ISO calendar dates in `tz`, both inclusive. Missing `to` = today; missing `from` = 30 days
+ending on `to`. `from` after `to`, a period over **366 days**, or a malformed date → **400**.
+
+```json
+{
+  "generatedAt": "2026-12-18T10:00:00Z", "timeZone": "Asia/Kolkata",
+  "from": "2026-11-19", "to": "2026-12-18", "granularity": "DAY",
+  "totals": { "created": 42, "completed": 35, "open": 61, "overdue": 9 },
+  "trend": [{ "start": "2026-11-19", "end": "2026-11-19", "created": 2, "completed": 1 }, …],
+  "statusDistribution": [{ "status": "TODO", "count": 34 }, …],
+  "priorityDistribution": [{ "priority": "LOW", "count": 4 }, …],
+  "projects": [{
+    "id": 1, "name": "Website relaunch", "status": "ACTIVE", "startDate": "2026-11-01", "endDate": null,
+    "total": 20, "done": 8, "open": 12, "overdue": 2, "progress": 0.4,
+    "createdInPeriod": 6, "completedInPeriod": 4
+  }],
+  "workload": [ /* as dashboard teamWorkload: the 10 busiest people */ ]
+}
+```
 
 | Field | Definition |
 |---|---|
-| `activeProjects` | Accessible projects that are not archived/deleted |
-| `utilizationRate` | Ratio 0–1. **Nullable** — definition to agree in Phase 6; UI shows "Unavailable" when null |
-| `averageCompletionDays` | Mean days from task creation to `DONE`, last 30 days. Null if no completed tasks |
-| `atRiskProjects` | Active projects with overdue tasks or past their end date |
-| `overdueTasks` | Tasks not `DONE` with `dueAt` in the past |
-| `statusDistribution` | Count of non-deleted tasks per status |
-| `priorityDistribution` | Count of **open** (not `DONE`) tasks per priority |
-| `teamActivity.cells` | Task events (created, status changed, commented) per local date and hour for the last 7 days. `date`/`hour` use the caller's timezone (sent as a request header or query parameter — decided in Phase 6) |
-| `teamActivity.changeVsPreviousPeriod` | `(this period − previous) / previous`; null if the previous period had no events |
-| `teamWorkload.status` | Derived from active and overdue counts; thresholds decided in Phase 6 |
+| `granularity` | `DAY` for periods up to 92 days, otherwise `WEEK` (7-day buckets starting at `from`; the last may be shorter) |
+| `trend` | Every bucket of the period, empty ones included. `created`: tasks created in it; `completed`: tasks whose current `completedAt` falls in it |
+| `totals.created` / `completed` | Same counts over the whole period |
+| `totals.open` / `overdue`, `statusDistribution`, `priorityDistribution` | Right now, as on the dashboard (priority counts unfinished tasks) |
+| `projects` | Every project in scope, by name. `total`/`done`/`open`/`overdue` right now; `progress` = done ÷ total rounded to 3 decimals, **null** without tasks; `createdInPeriod`/`completedInPeriod` for the period |
+
+---
+
+## Reports (implemented — Phase 7) · ADMIN, PROJECT_MANAGER
+
+**403** for `EMPLOYEE` (URL rule, `@PreAuthorize` and a service check). Scope and parameters as Analytics.
+
+### `GET /api/reports/projects`
+`{ generatedAt, timeZone, from, to, totals, projects }` — the Analytics fields of the same names.
+
+### `GET /api/reports/projects.csv`
+### `GET /api/reports/tasks.csv`
+
+`200 text/csv; charset=UTF-8`, `Content-Disposition: attachment; filename="taskflow-{projects|tasks}_{from}_{to}.csv"`
+(exposed to CORS clients), `Cache-Control: no-store`. RFC 4180: comma-separated, CRLF line ends, UTF-8 with
+BOM (so Excel reads accents). Any cell starting with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` so
+spreadsheets do not run it as a formula; cells with commas, quotes or line breaks are quoted.
+
+- **projects.csv** columns: Project ID, Project, Status, Start date, End date, Created in period, Completed in
+  period, Total tasks, Done, Open, Overdue, Progress %.
+- **tasks.csv**: one row per task **open at some point in the period** (created before its end and not completed
+  before its start), ordered by project then creation. Columns: Task ID, Project, Title, Status, Priority,
+  Assignee, Reporter, Created, Due, Completed, Overdue now. Times are `yyyy-MM-dd HH:mm` in `tz`. More than
+  10,000 matching tasks → **400** asking for a shorter period or a single project.
+

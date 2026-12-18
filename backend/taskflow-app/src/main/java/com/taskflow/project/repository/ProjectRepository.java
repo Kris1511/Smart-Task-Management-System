@@ -38,4 +38,13 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 			  and exists (select 1 from ProjectMember m where m.projectId = p.id and m.userId = :userId)
 			""")
 	List<Long> findLiveIdsForMember(@Param("userId") long userId);
+
+	List<Project> findByDeletedAtIsNull();
+
+	@Query("""
+			select p from Project p
+			where p.deletedAt is null
+			  and exists (select 1 from ProjectMember m where m.projectId = p.id and m.userId = :userId)
+			""")
+	List<Project> findLiveForMember(@Param("userId") long userId);
 }

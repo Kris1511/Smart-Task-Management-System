@@ -12,3 +12,6 @@ taskflow:
     email: admin@test.local
     password: Admin-Test-Pass-1
     full-name: Test Admin
+  notifications:
+    due-soon:
+      enabled: false   # tests call DueSoonReminderService directly

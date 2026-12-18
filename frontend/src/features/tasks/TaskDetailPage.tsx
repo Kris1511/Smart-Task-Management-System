@@ -17,7 +17,7 @@ import { DueDate, TaskStatusSelect } from './TaskBits'
 import { TaskFormDialog } from './TaskFormDialog'
 import { describeEvent } from './taskHistory'
 
-/** FR-08/FR-09: one task with its details, comments and history. What you can do is decided by the server. */
+/** FR-05/FR-06: one task with its details, comments and history. What you can do is decided by the server. */
 export function TaskDetailPage() {
   const { taskId } = useParams()
   const id = Number(taskId)

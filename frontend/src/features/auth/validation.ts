@@ -21,3 +21,12 @@ export function validateLogin(values: LoginFormValues): LoginFormErrors {
 
   return errors
 }
+
+/** Mirrors the backend PasswordPolicy; the server check remains authoritative. */
+export function passwordError(password: string): string | undefined {
+  if (!password) return 'Password is required.'
+  if (password.length < 8 || password.length > 64) return 'Password must be 8–64 characters.'
+  if (new TextEncoder().encode(password).length > 72) return 'Password is too long.'
+  if (/^\p{L}+$/u.test(password) || /^\d+$/.test(password)) return 'Password must mix letters with numbers or symbols.'
+  return undefined
+}

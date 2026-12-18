@@ -59,7 +59,7 @@ function oneOf<T extends string>(values: readonly T[], value: string | null): T 
 }
 
 /**
- * FR-08/FR-11: tasks in every project the user can see (`/tasks`), or only theirs (`/tasks/my`).
+ * FR-05/FR-09: tasks in every project the user can see (`/tasks`), or only theirs (`/tasks/my`).
  * Filters live in the URL, so links such as `/tasks?projectId=3` and the header search work.
  */
 export function TasksPage({ mine = false }: { mine?: boolean }) {

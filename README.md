@@ -21,8 +21,9 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 | 3 — Authentication & authorization | Done — login, JWT + rotating refresh cookie, rate limiting, roles, user management |
 | 4 — Projects & membership | Done — project CRUD + archive/restore, membership with project roles, people picker |
 | 5 — Tasks & workflow | Done — task CRUD, assignment, status workflow, comments, history, list/board, filters, project progress |
-| 6 — Dashboard & notifications | Next |
-| 7–12 | Not started |
+| 6 — Dashboard & notifications | Done — live dashboard (time-zone aware), in-app notifications with unread badge, due-soon reminders |
+| 7 — Remaining screens | Done — analytics with trends, calendar, team members and workload, CSV reports (Admin/PM), profile and password change, notification and calendar settings, help |
+| 8–12 | Not started |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -96,8 +97,8 @@ backend/taskflow-app/src/main/java/com/taskflow/
 ├── auth/            users, login, refresh tokens, rate limiting, user administration
 ├── project/         projects, members, access rules (ProjectAccess); api/ = ProjectDirectory for other modules
 ├── task/            tasks, comments, history, progress; reads projects only via project.api
-├── notification/    Phase 6
-└── dashboard/       Phase 6
+├── notification/    in-app notifications: task-event listener, due-soon reminders, read/unread
+└── dashboard/       dashboard summary, composed from project.api, task.api and auth.api
 ```
 
 Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
@@ -117,11 +118,11 @@ npm run dev:demo            # http://localhost:5173
 
 Sign in with `admin@demo.local`, `pm@demo.local` or `employee@demo.local` and password `Demo@12345`.
 API calls are answered in the browser by [frontend/src/dev/demoAdapter.ts](frontend/src/dev/demoAdapter.ts) with
-fictional sample data; a banner marks every page. Demo code is compiled out of production builds and will be
-deleted once the real APIs exist (Phase 6).
+fictional sample data; a banner marks every page. Demo code is compiled out of production builds. The real APIs
+now exist, so it is due for removal (pending approval).
 
 Demo state (including users you add) lives in memory, so a full page reload signs you out of demo mode.
-Demo mode covers the dashboard and user management only; Projects and Tasks need the real backend.
+Demo mode covers the dashboard and user management only; Projects, Tasks and Notifications need the real backend.
 
 ## Frontend scripts
 
@@ -141,7 +142,7 @@ frontend/src/
 ├── api/          HTTP client, error normalisation, contract types, endpoint functions
 ├── components/   ui/ kit (Button, Card, Badge, DataTable, Dialog, form fields, states)
 ├── config/       app name, API base URL, validated chart colours
-├── dev/          demo-mode adapter + fixtures (dev only, removed in Phase 6)
+├── dev/          demo-mode adapter + fixtures (dev only, due for removal)
 ├── features/     one folder per screen: auth, dashboard, tasks, projects, …
 ├── hooks/        shared hooks
 ├── layouts/      app shell: sidebar, top bar

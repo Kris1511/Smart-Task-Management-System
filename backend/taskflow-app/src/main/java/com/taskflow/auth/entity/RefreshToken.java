@@ -18,7 +18,7 @@ import jakarta.persistence.Table;
 public class RefreshToken {
 
 	public enum RevokedReason {
-		ROTATED, LOGOUT, REUSE_DETECTED, ADMIN
+		ROTATED, LOGOUT, REUSE_DETECTED, ADMIN, PASSWORD_CHANGED
 	}
 
 	@Id
