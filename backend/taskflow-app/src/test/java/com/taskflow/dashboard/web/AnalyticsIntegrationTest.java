@@ -14,15 +14,15 @@ import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.task.web.TaskTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** Analytics figures equal what is stored, scoped to the caller's projects. */
 class AnalyticsIntegrationTest extends TaskTestSupport {
 
-	private User pm;
-	private User employee;
+	private TestUser pm;
+	private TestUser employee;
 	private long projectId;
 	private long otherProjectId;
 	private LocalDate today;

@@ -12,17 +12,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-06 comments, and how project membership changes affect tasks. */
 class TaskActivityIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void membersCommentOutsidersCannot() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
-		User outsider = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
+		TestUser outsider = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Discussion");
 		addMember(pm, projectId, employee, "MEMBER");
 		long taskId = createTask(pm, projectId, "Discuss", "");
@@ -57,9 +57,9 @@ class TaskActivityIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void removingAMemberUnassignsTheirUnfinishedTasks() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User leaver = createUser(Role.EMPLOYEE);
-		User stayer = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser leaver = createUser(Role.EMPLOYEE);
+		TestUser stayer = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Turnover");
 		long otherProject = createProject(pm, "Elsewhere");
 		addMember(pm, projectId, leaver, "MEMBER");
@@ -91,8 +91,8 @@ class TaskActivityIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void projectManagersOfTheProjectManageItsTasks() throws Exception {
-		User owner = createUser(Role.PROJECT_MANAGER);
-		User coManager = createUser(Role.PROJECT_MANAGER);
+		TestUser owner = createUser(Role.PROJECT_MANAGER);
+		TestUser coManager = createUser(Role.PROJECT_MANAGER);
 		long projectId = createProject(owner, "Co-managed");
 		addMember(owner, projectId, coManager, "MANAGER");
 

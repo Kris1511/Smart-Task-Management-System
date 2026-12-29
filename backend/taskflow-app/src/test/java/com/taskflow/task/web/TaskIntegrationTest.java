@@ -1,5 +1,6 @@
 package com.taskflow.task.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,16 +14,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-05 / FR-06: creating, viewing, editing, status changes and deleting tasks, and who may do each. */
 class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void managerCreatesAndAssignsTask() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Website");
 		addMember(pm, projectId, employee, "MEMBER");
 
@@ -59,10 +60,10 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void onlyProjectManagersAndAdminsCreateTasks() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
-		User otherPm = createUser(Role.PROJECT_MANAGER);
-		User admin = createUser(Role.ADMIN);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
+		TestUser otherPm = createUser(Role.PROJECT_MANAGER);
+		TestUser admin = createUser(Role.ADMIN);
 		long projectId = createProject(pm, "Restricted");
 		addMember(pm, projectId, employee, "MEMBER");
 		addMember(pm, projectId, otherPm, "MEMBER");
@@ -79,8 +80,8 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void assigneeMustBeAnActiveProjectMember() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User outsider = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser outsider = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Assignees");
 
 		mvc.perform(as(pm, post("/api/tasks"),
@@ -88,10 +89,9 @@ class TaskIntegrationTest extends TaskTestSupport {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").value("The assignee must be an active member of the task's project."));
 
-		User member = createUser(Role.EMPLOYEE);
+		TestUser member = createUser(Role.EMPLOYEE);
 		addMember(pm, projectId, member, "MEMBER");
 		member.setActive(false);
-		users.saveAndFlush(member);
 		mvc.perform(as(pm, post("/api/tasks"),
 				"{\"projectId\":" + projectId + ",\"title\":\"T\"" + assignee(member) + "}"))
 				.andExpect(status().isBadRequest());
@@ -99,7 +99,7 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void invalidInputIsRejected() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		long projectId = createProject(pm, "Validation");
 
 		mvc.perform(as(pm, post("/api/tasks"), "{\"projectId\":" + projectId + ",\"title\":\"  \"}"))
@@ -119,8 +119,8 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void nonMembersCannotSeeTasks() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User outsider = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser outsider = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Secret");
 		long taskId = createTask(pm, projectId, "Hidden", "");
 
@@ -142,9 +142,9 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void assigneeAndManagersChangeStatusOthersCannot() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User assignee = createUser(Role.EMPLOYEE);
-		User colleague = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser assignee = createUser(Role.EMPLOYEE);
+		TestUser colleague = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Workflow");
 		addMember(pm, projectId, assignee, "MEMBER");
 		addMember(pm, projectId, colleague, "MEMBER");
@@ -182,9 +182,9 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void managerEditsTaskAndEachChangeIsRecorded() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User first = createUser(Role.EMPLOYEE);
-		User second = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser first = createUser(Role.EMPLOYEE);
+		TestUser second = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Edits");
 		addMember(pm, projectId, first, "MEMBER");
 		addMember(pm, projectId, second, "MEMBER");
@@ -228,8 +228,8 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void managerDeletesTaskWhichThenDisappears() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Cleanup");
 		addMember(pm, projectId, employee, "MEMBER");
 		long taskId = createTask(pm, projectId, "Obsolete", assignee(employee));
@@ -248,10 +248,28 @@ class TaskIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void unknownTaskIsNotFound() throws Exception {
-		User admin = createUser(Role.ADMIN);
+		TestUser admin = createUser(Role.ADMIN);
 		mvc.perform(as(admin, get("/api/tasks/999999999"))).andExpect(status().isNotFound());
 		mvc.perform(as(admin, get("/api/tasks/abc"))).andExpect(status().isBadRequest());
 		mvc.perform(get("/api/tasks/1")).andExpect(status().isUnauthorized())
 				.andExpect(header().doesNotExist(HttpHeaders.LOCATION));
+	}
+
+	@Test
+	void taskIsNotCreatedWhenTheAuthServiceIsUnreachable() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		long projectId = createProject(pm, "Outage");
+
+		directory.setReachable(false);
+		try {
+			mvc.perform(as(pm, post("/api/tasks"), "{\"projectId\":" + projectId + ",\"title\":\"Lost\"}"))
+					.andExpect(status().isServiceUnavailable())
+					.andExpect(jsonPath("$.error").value("SERVICE_UNAVAILABLE"));
+		}
+		finally {
+			directory.setReachable(true);
+		}
+
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tasks WHERE project_id = ?", Long.class, projectId)).isZero();
 	}
 }

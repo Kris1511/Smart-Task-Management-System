@@ -1,0 +1,29 @@
+# Auth service, every profile. Settings shared by all services: taskflow-defaults.yml in taskflow-common.
+# Profiles: dev (local Docker MySQL), prod (all values from the environment).
+# Tests run with no profile and get their database from Testcontainers.
+
+spring:
+  application:
+    name: auth-service
+  config:
+    import: classpath:taskflow-defaults.yml
+
+server:
+  port: ${AUTH_SERVICE_PORT:8081}
+
+taskflow:
+  security:
+    jwt:
+      access-token-ttl: ${JWT_ACCESS_TOKEN_TTL_SECONDS:900}s
+    refresh:
+      ttl: 7d
+      cookie-secure: true
+    login-rate-limit:
+      max-failures-per-email: 5
+      max-failures-per-ip: 20
+      window: 15m
+  # Creates the first ADMIN only while the users table is empty.
+  bootstrap-admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    full-name: ${BOOTSTRAP_ADMIN_NAME:Administrator}

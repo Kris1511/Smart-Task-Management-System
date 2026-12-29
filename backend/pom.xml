@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.2.1</version>
+		<relativePath/>
+	</parent>
+
+	<groupId>com.taskflow</groupId>
+	<artifactId>taskflow-backend</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+	<packaging>pom</packaging>
+	<name>taskflow-backend</name>
+	<description>
+		TaskFlow backend build: the shared library, test helpers and the services. Build and test everything with
+		./mvnw verify from this folder (tests need Docker for Testcontainers MySQL).
+	</description>
+
+	<modules>
+		<module>taskflow-common</module>
+		<module>taskflow-test-support</module>
+		<module>auth-service</module>
+		<module>taskflow-app</module>
+	</modules>
+
+	<properties>
+		<java.version>17</java.version>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<!-- "spring-boot:run" / "spring-boot:test-run" from this folder start only the modules that switch this
+		     back to false (the runnable services), not this parent or the shared library. -->
+		<spring-boot.run.skip>true</spring-boot.run.skip>
+	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>com.taskflow</groupId>
+				<artifactId>taskflow-common</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.taskflow</groupId>
+				<artifactId>taskflow-test-support</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+</project>

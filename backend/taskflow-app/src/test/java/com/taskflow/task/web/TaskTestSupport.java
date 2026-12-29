@@ -7,22 +7,22 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.support.IntegrationTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** Helpers shared by the task tests. */
 public abstract class TaskTestSupport extends IntegrationTestSupport {
 
-	protected MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request) {
+	protected MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request) {
 		return request.header(HttpHeaders.AUTHORIZATION, bearer(user));
 	}
 
-	protected MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request, String body) {
+	protected MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request, String body) {
 		return as(user, request).contentType(MediaType.APPLICATION_JSON).content(body);
 	}
 
 	/** Creates a task through the API; {@code extraJson} is appended inside the body, e.g. {@code ,"priority":"HIGH"}. */
-	protected long createTask(User manager, long projectId, String title, String extraJson) throws Exception {
+	protected long createTask(TestUser manager, long projectId, String title, String extraJson) throws Exception {
 		MvcResult result = mvc.perform(as(manager, post("/api/tasks"),
 				"{\"projectId\":" + projectId + ",\"title\":\"" + title + "\"" + extraJson + "}")).andReturn();
 		if (result.getResponse().getStatus() != 201) {
@@ -31,7 +31,7 @@ public abstract class TaskTestSupport extends IntegrationTestSupport {
 		return Long.parseLong(json(result, "$.id"));
 	}
 
-	protected static String assignee(User user) {
+	protected static String assignee(TestUser user) {
 		return ",\"assigneeUserId\":" + user.getId();
 	}
 }

@@ -7,7 +7,19 @@ criteria before the next one starts.
 **Approved decisions (2026-12-17):** modular monolith first, extract in Phase 8 · Docker MySQL on host port 3307 ·
 Phase 0 + Phase 1 approved to start.
 
-**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 ✅ (2026-12-18) · 7 ✅ (2026-12-18) · 8 next.
+**Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 ✅ (2026-12-18) · 7 ✅ (2026-12-18) · 8 in progress (steps 1–3 of 10 done: multi-module build + shared library, service-to-service plumbing, auth-service).
+
+Phase 8 notes (in progress):
+- Steps: 1 multi-module build ✅ · 2 service-to-service calls ✅ · 3 auth-service ✅ · 4 notification-service ·
+  5 project-service · 6 task-service (with dashboard, team, analytics, reports) · 7 gateway · 8 database copy and
+  start scripts · 9 end-to-end checks through the gateway · 10 docs.
+- `auth-service` (8081) owns users and refresh tokens in `taskflow_auth`, with its own Flyway history (V1, V2, V6). It is the
+  only service that issues access tokens; the others only validate them.
+- The other modules look users up through `HttpUserDirectory` → `POST /internal/users/lookup`. If auth is down, requests
+  that need user names or an active check fail with 503 and roll back; they never treat a user as missing.
+- Contracts between services live in `taskflow-common` and keep their package (`com.taskflow.auth.api`). The real client
+  is tested against the real endpoint in auth-service (`InternalUserLookupTest`); other services test with a fake.
+- Between steps 3 and 8 the web UI cannot run from the working version (no gateway, data not copied yet).
 
 Phase 7 notes:
 - Every navigation screen now works on live data: Analytics, Calendar, Team Members, Reports, Notifications,
@@ -247,8 +259,8 @@ Phases 1–5 deliver exactly that slice; everything after builds on a working ap
 |---|---|
 | Frontend dev server | `cd frontend && npm run dev` (http://localhost:5173) |
 | Frontend checks | `npm run lint && npm test && npm run build` |
-| Backend build + tests | `cd backend/taskflow-app && ./mvnw verify` |
-| Backend run (dev) | `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` |
+| Backend build + tests | `cd backend && ./mvnw -T 2 clean verify` (all modules) |
+| Backend run (dev) | `cd backend && ./mvnw -pl <service> -am spring-boot:run -Dspring-boot.run.profiles=dev` |
 | Infrastructure | `docker compose -f infrastructure/docker-compose.yml up -d mysql redis` |
 
 ---

@@ -18,15 +18,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.jayway.jsonpath.JsonPath;
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.task.web.TaskTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-07: dashboard numbers equal what is stored, and are scoped to the caller's projects. */
 class DashboardIntegrationTest extends TaskTestSupport {
 
-	private User pm;
-	private User employee;
+	private TestUser pm;
+	private TestUser employee;
 	private long projectId;
 	private List<Long> taskIds;
 
@@ -57,7 +57,7 @@ class DashboardIntegrationTest extends TaskTestSupport {
 		mvc.perform(as(pm, delete("/api/projects/" + archived))).andExpect(status().is2xxSuccessful());
 	}
 
-	private void changeStatus(User user, long taskId, String newStatus) throws Exception {
+	private void changeStatus(TestUser user, long taskId, String newStatus) throws Exception {
 		mvc.perform(as(user, patch("/api/tasks/" + taskId + "/status"), "{\"status\":\"" + newStatus + "\"}"))
 				.andExpect(status().isOk());
 	}
@@ -117,7 +117,7 @@ class DashboardIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void outsiderSeesNothingFromOtherProjects() throws Exception {
-		User outsider = createUser(Role.EMPLOYEE);
+		TestUser outsider = createUser(Role.EMPLOYEE);
 		mvc.perform(as(outsider, get("/api/dashboard/summary")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.kpis.activeProjects").value(0))

@@ -17,10 +17,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.notification.service.DueSoonReminderService;
 import com.taskflow.task.web.TaskTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-08: who is notified about task events, and read/unread handling of one's own notifications. */
 class NotificationIntegrationTest extends TaskTestSupport {
@@ -28,9 +28,9 @@ class NotificationIntegrationTest extends TaskTestSupport {
 	@Autowired
 	private DueSoonReminderService reminders;
 
-	private User pm;
-	private User employee;
-	private User colleague;
+	private TestUser pm;
+	private TestUser employee;
+	private TestUser colleague;
 	private long projectId;
 
 	@BeforeEach
@@ -43,12 +43,12 @@ class NotificationIntegrationTest extends TaskTestSupport {
 		addMember(pm, projectId, colleague, "MEMBER");
 	}
 
-	private long unread(User user) {
+	private long unread(TestUser user) {
 		return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE recipient_user_id = ? AND is_read = FALSE",
 				Long.class, user.getId());
 	}
 
-	private long total(User user) {
+	private long total(TestUser user) {
 		return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE recipient_user_id = ?", Long.class,
 				user.getId());
 	}
@@ -183,7 +183,7 @@ class NotificationIntegrationTest extends TaskTestSupport {
 	@Test
 	void inactiveUsersAreNotNotified() throws Exception {
 		long taskId = createTask(pm, projectId, "Quiet", assignee(employee));
-		jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", employee.getId());
+		employee.setActive(false);
 		mvc.perform(as(pm, post("/api/tasks/" + taskId + "/comments"), "{\"body\":\"Anyone?\"}"))
 				.andExpect(status().isCreated());
 		assertThat(total(employee)).isEqualTo(1); // just the assignment from before deactivation

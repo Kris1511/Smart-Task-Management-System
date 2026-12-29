@@ -1,0 +1,22 @@
+# Local development: MySQL from infrastructure/docker-compose.yml, database taskflow_auth
+# (created by infrastructure/scripts/provision-service-databases.ps1).
+# Values come from the repository-root .env (git-ignored), read when started from backend/auth-service.
+
+spring:
+  config:
+    import: optional:file:../../.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3307}/taskflow_auth?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: taskflow_auth_app
+    password: ${AUTH_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+
+taskflow:
+  security:
+    refresh:
+      cookie-secure: false   # local http://localhost only; prod keeps the default (true)
+
+logging:
+  level:
+    com.taskflow: DEBUG

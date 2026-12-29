@@ -45,6 +45,7 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | `TOO_MANY_REQUESTS` | 429 | Too many failed sign-ins; `Retry-After` header gives seconds to wait |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` |
 | `INTERNAL_ERROR` | 500 | Unexpected error — details only in server logs, found via `requestId` |
+| `SERVICE_UNAVAILABLE` | 503 | Another TaskFlow service the request needs did not answer in time (Phase 8). The request did not complete; try again shortly |
 
 | Status | Meaning |
 |---|---|
@@ -644,3 +645,24 @@ spreadsheets do not run it as a formula; cells with commas, quotes or line break
   Assignee, Reporter, Created, Due, Completed, Overdue now. Times are `yyyy-MM-dd HH:mm` in `tz`. More than
   10,000 matching tasks → **400** asking for a shorter period or a single project.
 
+## Internal endpoints (Phase 8) · service token only
+
+Called by the services on each other, never by the browser; the gateway does not route `/internal/**`.
+`Authorization: Bearer <service token>` — HS256, signed with `INTERNAL_TOKEN_SECRET`, `aud` `taskflow-internal`,
+`iss`/`sub` the calling service, valid 60 s. A missing, expired or user token gives `401`. Errors use the standard body.
+
+### `POST /internal/users/lookup` · auth-service
+Users by ID, active or not; unknown IDs are left out. Changes nothing (a POST only because the list can be long).
+Contract and client: `auth.api.UserDirectory` / `HttpUserDirectory` in `taskflow-common`; larger lists are split into batches.
+
+Request — `ids`: required, at most 500, no nulls (`400 VALIDATION_FAILED` otherwise):
+```json
+{ "ids": [2, 4] }
+```
+`200`:
+```json
+[
+  { "id": 2, "fullName": "Pat Manager", "email": "pm@example.com", "jobTitle": null, "role": "PROJECT_MANAGER", "active": true }
+]
+```
+If auth-service cannot answer, the calling service's request fails as a whole with `503 SERVICE_UNAVAILABLE` and changes nothing.

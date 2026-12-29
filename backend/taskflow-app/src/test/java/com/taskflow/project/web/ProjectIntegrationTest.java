@@ -19,16 +19,16 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.support.IntegrationTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-03: create, list, view, edit, archive and restore projects, with role and membership checks. */
 class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void projectManagerCreatesProjectAndBecomesOwner() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 
 		MvcResult created = mvc.perform(as(pm, post("/api/projects"), """
 				{"name":"  Website relaunch ","description":"New marketing site","startDate":"2027-01-04","endDate":"2027-03-31"}
@@ -58,7 +58,7 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void employeeCannotCreateProjects() throws Exception {
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser employee = createUser(Role.EMPLOYEE);
 
 		mvc.perform(as(employee, post("/api/projects"), "{\"name\":\"Mine\"}"))
 				.andExpect(status().isForbidden())
@@ -74,7 +74,7 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void invalidProjectsAreRejected() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 
 		mvc.perform(as(pm, post("/api/projects"), "{\"name\":\"   \"}"))
 				.andExpect(status().isBadRequest())
@@ -92,12 +92,12 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void nonMembersCannotSeeAProjectAtAll() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User otherPm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser otherPm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Secret " + UUID.randomUUID());
 
-		for (User outsider : new User[] { otherPm, employee }) {
+		for (TestUser outsider : new TestUser[] { otherPm, employee }) {
 			mvc.perform(as(outsider, get("/api/projects/" + id)))
 					.andExpect(status().isNotFound())
 					.andExpect(jsonPath("$.error").value("NOT_FOUND"));
@@ -116,9 +116,9 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 	@Test
 	void listShowsOnlyMyProjectsButAdminsSeeAll() throws Exception {
 		String tag = "List-" + UUID.randomUUID().toString().substring(0, 8);
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
-		User admin = createUser(Role.ADMIN);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
+		TestUser admin = createUser(Role.ADMIN);
 		long mine = createProject(pm, tag + " A");
 		long notMine = createProject(pm, tag + " B");
 		addMember(pm, mine, employee, "MEMBER");
@@ -141,7 +141,7 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 	@Test
 	void listSupportsSearchStatusFilterSortingAndPaging() throws Exception {
 		String tag = "Filter-" + UUID.randomUUID().toString().substring(0, 8);
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		createProject(pm, tag + " alpha");
 		long beta = createProject(pm, tag + " beta");
 		createProject(pm, tag + " gamma");
@@ -164,10 +164,10 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void ownerAndProjectManagersCanEditButPlainMembersCannot() throws Exception {
-		User owner = createUser(Role.PROJECT_MANAGER);
-		User coManager = createUser(Role.PROJECT_MANAGER);
-		User pmAsMember = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser owner = createUser(Role.PROJECT_MANAGER);
+		TestUser coManager = createUser(Role.PROJECT_MANAGER);
+		TestUser pmAsMember = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(owner, "Editable");
 		addMember(owner, id, coManager, "MANAGER");
 		addMember(owner, id, pmAsMember, "MEMBER");
@@ -182,7 +182,7 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.endDate").value("2027-06-30"))
 				.andExpect(jsonPath("$.myRole").value("MANAGER"));
 
-		for (User member : new User[] { pmAsMember, employee }) {
+		for (TestUser member : new TestUser[] { pmAsMember, employee }) {
 			mvc.perform(as(member, get("/api/projects/" + id)))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.canManage").value(false));
@@ -197,8 +197,8 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void adminCanViewAndManageAnyProject() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User admin = createUser(Role.ADMIN);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser admin = createUser(Role.ADMIN);
 		long id = createProject(pm, "Admin managed");
 
 		mvc.perform(as(admin, get("/api/projects/" + id)))
@@ -212,8 +212,8 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 	@Test
 	void archiveHidesProjectMakesItReadOnlyAndRestoreBringsItBack() throws Exception {
 		String tag = "Archive-" + UUID.randomUUID().toString().substring(0, 8);
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, tag);
 		addMember(pm, id, employee, "MEMBER");
 
@@ -230,7 +230,7 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 		mvc.perform(as(pm, put("/api/projects/" + id), "{\"name\":\"Nope\",\"status\":\"ACTIVE\"}"))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.message").value("This project is archived. Restore it before making changes."));
-		User other = createUser(Role.EMPLOYEE);
+		TestUser other = createUser(Role.EMPLOYEE);
 		mvc.perform(as(pm, post("/api/projects/" + id + "/members"), "{\"userId\":" + other.getId() + "}"))
 				.andExpect(status().isConflict());
 		mvc.perform(as(employee, post("/api/projects/" + id + "/restore"))).andExpect(status().isForbidden());
@@ -244,15 +244,15 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void unknownProjectIsNotFound() throws Exception {
-		User admin = createUser(Role.ADMIN);
+		TestUser admin = createUser(Role.ADMIN);
 		mvc.perform(as(admin, get("/api/projects/999999999"))).andExpect(status().isNotFound());
 	}
 
-	private MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request) {
+	private MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request) {
 		return request.header(HttpHeaders.AUTHORIZATION, bearer(user));
 	}
 
-	private MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request, String body) {
+	private MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request, String body) {
 		return as(user, request).contentType(MediaType.APPLICATION_JSON).content(body);
 	}
 }

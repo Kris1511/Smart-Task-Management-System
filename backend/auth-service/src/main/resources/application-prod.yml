@@ -1,0 +1,19 @@
+# Production: every value must be supplied by the environment / secret store.
+# No defaults on purpose — a missing variable stops startup instead of using a wrong value.
+
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${AUTH_DB_NAME}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&sslMode=PREFERRED
+    username: ${AUTH_DB_USERNAME}
+    password: ${AUTH_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+
+server:
+  # Trust X-Forwarded-* from the reverse proxy (Nginx/gateway) so the login rate limiter
+  # sees real client IPs. Only safe when the service is not reachable except through that proxy.
+  forward-headers-strategy: native
+
+logging:
+  level:
+    root: INFO

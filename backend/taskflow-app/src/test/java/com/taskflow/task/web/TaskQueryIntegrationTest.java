@@ -12,16 +12,16 @@ import java.time.temporal.ChronoUnit;
 
 import org.junit.jupiter.api.Test;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-09: task lists are scoped to visible projects and can be filtered, sorted and paged. */
 class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void listsOnlyTasksOfVisibleProjects() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long shared = createProject(pm, "Shared");
 		long privateProject = createProject(pm, "Private");
 		addMember(pm, shared, employee, "MEMBER");
@@ -44,8 +44,8 @@ class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void filtersByStatusPriorityAssigneeAndText() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long projectId = createProject(pm, "Filters");
 		addMember(pm, projectId, employee, "MEMBER");
 		long mine = createTask(pm, projectId, "Write 100% tests", assignee(employee) + ",\"priority\":\"HIGH\"");
@@ -75,7 +75,7 @@ class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void filtersByDueDateAndOverdue() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		long projectId = createProject(pm, "Deadlines");
 		Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 		long late = createTask(pm, projectId, "Late", ",\"dueAt\":\"" + now.minus(2, ChronoUnit.DAYS) + "\"");
@@ -106,7 +106,7 @@ class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void sortsByPrioritySeverityAndStatusWorkflowAndPages() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		long projectId = createProject(pm, "Sorting");
 		createTask(pm, projectId, "Medium", ",\"priority\":\"MEDIUM\",\"status\":\"BLOCKED\"");
 		createTask(pm, projectId, "Urgent", ",\"priority\":\"URGENT\",\"status\":\"IN_REVIEW\"");
@@ -131,7 +131,7 @@ class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void archivedProjectTasksLeaveTheDefaultListButStayReachable() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		long projectId = createProject(pm, "Old work");
 		long taskId = createTask(pm, projectId, "Archived task", ",\"assigneeUserId\":" + pm.getId());
 		mvc.perform(as(pm, delete("/api/projects/" + projectId))).andExpect(status().isNoContent());
@@ -150,8 +150,8 @@ class TaskQueryIntegrationTest extends TaskTestSupport {
 
 	@Test
 	void progressCountsTasksPerVisibleProject() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long shared = createProject(pm, "Progress");
 		long hidden = createProject(pm, "Hidden progress");
 		long empty = createProject(pm, "Empty");

@@ -39,6 +39,11 @@ Maven is **not** required globally — the backend ships a Maven Wrapper (`mvnw`
 
 ## Local setup
 
+> **Phase 8 is in progress.** The backend is being split into services. Right now it is two processes
+> (`auth-service` on 8081 and `taskflow-app` on 8080) with no gateway in front yet, and the existing data has not
+> been copied to the new per-service databases. Until steps 7–8 of the phase are done, the steps below do **not** give
+> a working web UI from this version. The last version that runs as one application is commit `a7a7cf5` (Phase 7).
+
 Run every command from the repository root unless stated otherwise.
 
 ```bash
@@ -51,9 +56,10 @@ cp .env.example .env
 docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mysql
 docker compose --env-file .env -f infrastructure/docker-compose.yml ps     # wait for "healthy"
 
-# 3. Backend (http://localhost:8080) — reads ../../.env, applies Flyway migrations on start
-cd backend/taskflow-app
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev        # Windows: mvnw.cmd ...
+# 3. Backend (http://localhost:8080) — reads the root .env, applies Flyway migrations on start
+cd backend
+./mvnw -pl taskflow-app -am spring-boot:run -Dspring-boot.run.profiles=dev
+#   Windows PowerShell: .\mvnw.cmd -pl taskflow-app -am spring-boot:run "-Dspring-boot.run.profiles=dev"
 
 # 4. Frontend (http://localhost:5173) — in a second terminal, from the repository root; proxies /api to the backend
 cd frontend
@@ -79,22 +85,43 @@ Stop the database with `docker compose --env-file .env -f infrastructure/docker-
 
 ## Backend
 
-| Command (in `backend/taskflow-app`) | Purpose |
+| Command (in `backend`) | Purpose |
 |---|---|
-| `./mvnw verify` | Compile and run all tests (needs Docker running — tests use Testcontainers MySQL) |
-| `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` | Run against the Docker MySQL from `.env` |
-| `./mvnw spring-boot:test-run` | Run against a throwaway Testcontainers MySQL (no `.env` needed) |
+| `./mvnw -T 2 clean verify` | Compile and run all tests, independent modules in parallel (needs Docker running — tests use Testcontainers MySQL). Keep `clean`: Phase 8 moves files between modules and old build output would be picked up |
+| `./mvnw -pl <service> -am spring-boot:run -Dspring-boot.run.profiles=dev` | Run one service against the Docker MySQL from `.env` |
+| `./mvnw -pl <service> -am spring-boot:test-run` | Run one service against a throwaway Testcontainers MySQL (no `.env` needed) |
+
+`<service>` is `auth-service` or `taskflow-app`; `-am` builds the shared modules first. Modules of the build
+(`backend/pom.xml`):
+
+| Module | What it is | Port | Database |
+|---|---|---|---|
+| `taskflow-common` | Shared library: error format, JWT validation, `CurrentUser`, request IDs, paging, service-to-service calls, contracts between services, shared YAML defaults | – | – |
+| `taskflow-test-support` | Test helpers: MySQL container, test tokens, fake user directory, checks every service must pass | – | – |
+| `auth-service` | Users, sign-in, tokens, profiles, user administration | 8081 | `taskflow_auth` |
+| `taskflow-app` | Not yet extracted: projects, tasks, notifications, dashboard, team, analytics, reports | 8080 | `taskflow_db` |
+
+**Service-to-service calls** go to `/internal/**` with a short-lived service token signed with
+`INTERNAL_TOKEN_SECRET` (never a user's token) through `ServiceClient`: 2 s connect and 5 s read timeout, at most two
+retries where repeating is safe, and `503 SERVICE_UNAVAILABLE` when the other service does not answer.
 
 Profiles: `dev` (local Docker MySQL, reads root `.env`), `prod` (every value from environment variables,
 no defaults). Tests use no profile; Testcontainers supplies the database.
 
-Structure — a modular monolith; each top-level package becomes its own service in Phase 8:
+Structure — each top-level package is a module that is, or in Phase 8 becomes, its own service:
 
 ```
+backend/taskflow-common/src/main/java/com/taskflow/
+├── common/          error handling, correlation IDs, pagination, base entity, Clock,
+│                    security/ (JWT validation, shared SecurityConfig + SecurityRules hook, CurrentUser, Role),
+│                    internal/ (service tokens, /internal/** security, ServiceClient)
+└── auth/api/        UserDirectory: how other services look up users, and its HTTP client
+
+backend/auth-service/src/main/java/com/taskflow/
+└── auth/            users, login, token issuing (auth/security), refresh tokens, rate limiting, user administration
+
 backend/taskflow-app/src/main/java/com/taskflow/
-├── common/          shared: error handling, correlation IDs, pagination, base entity, Clock,
-│                    security/ (JWT, SecurityConfig, CurrentUser, Role)
-├── auth/            users, login, refresh tokens, rate limiting, user administration
+├── config/          clients for modules that are already separate services
 ├── project/         projects, members, access rules (ProjectAccess); api/ = ProjectDirectory for other modules
 ├── task/            tasks, comments, history, progress; reads projects only via project.api
 ├── notification/    in-app notifications: task-event listener, due-soon reminders, read/unread
@@ -102,8 +129,8 @@ backend/taskflow-app/src/main/java/com/taskflow/
 ```
 
 Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
-(no cross-module foreign keys), and other modules read users only through `auth.api.UserDirectory`; the schema is owned by Flyway (`src/main/resources/db/migration`,
-file names prefixed with the module, e.g. `V1__auth_create_users.sql`); controllers return DTOs, never entities.
+(no cross-module foreign keys), and other modules read users only through `auth.api.UserDirectory`; each service's
+schema is owned by its own Flyway migrations (`src/main/resources/db/migration`, file names prefixed with the module, e.g. `V1__auth_create_users.sql`); controllers return DTOs, never entities.
 
 Security: every endpoint requires a valid JWT unless listed as public in
 [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md). Controllers get the caller from a `CurrentUser` parameter

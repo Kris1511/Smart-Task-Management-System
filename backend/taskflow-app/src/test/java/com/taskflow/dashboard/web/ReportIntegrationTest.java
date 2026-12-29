@@ -16,15 +16,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.task.web.TaskTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** Reports: ADMIN/PM only, scoped to their projects, with safe CSV downloads. */
 class ReportIntegrationTest extends TaskTestSupport {
 
-	private User pm;
-	private User employee;
+	private TestUser pm;
+	private TestUser employee;
 	private long projectId;
 	private long otherProjectId;
 	private LocalDate today;

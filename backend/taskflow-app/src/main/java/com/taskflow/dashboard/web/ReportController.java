@@ -21,7 +21,7 @@ import com.taskflow.dashboard.service.DashboardService;
 import com.taskflow.dashboard.service.ReportService;
 
 /**
- * /api/reports — ADMIN and PROJECT_MANAGER only. Guarded by the URL rule in SecurityConfig, by
+ * /api/reports — ADMIN and PROJECT_MANAGER only. Guarded by the URL rule in ReportSecurityConfig, by
  * {@code @PreAuthorize} here and again in {@link ReportService}.
  */
 @RestController

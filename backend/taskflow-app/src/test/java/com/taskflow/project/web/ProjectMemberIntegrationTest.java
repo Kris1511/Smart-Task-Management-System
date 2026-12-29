@@ -1,5 +1,6 @@
 package com.taskflow.project.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -13,17 +14,17 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.support.IntegrationTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** FR-04: adding, re-assigning and removing project members, and who may do it. */
 class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void managerAddsMemberWhoThenSeesTheProject() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Team project");
 
 		mvc.perform(as(employee, get("/api/projects/" + id))).andExpect(status().isNotFound());
@@ -51,8 +52,8 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void duplicateMemberIsAConflict() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Dup");
 		addMember(pm, id, employee, "MEMBER");
 
@@ -63,8 +64,8 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void onlyExistingActiveUsersCanBeAdded() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User inactive = createUser(Role.EMPLOYEE, false);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser inactive = createUser(Role.EMPLOYEE, false);
 		long id = createProject(pm, "Valid users");
 
 		mvc.perform(as(pm, post("/api/projects/" + id + "/members"), "{\"userId\":999999999}"))
@@ -81,9 +82,9 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void projectRolesFollowAccountRoles() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User otherPm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser otherPm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Roles");
 
 		// Nobody can be added as a second owner; employees cannot be project managers.
@@ -113,9 +114,9 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void membersCannotManageMembership() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
-		User colleague = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
+		TestUser colleague = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Locked");
 		addMember(pm, id, employee, "MEMBER");
 		addMember(pm, id, colleague, "MEMBER");
@@ -130,8 +131,8 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void removingAMemberEndsTheirAccessButTheOwnerStays() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Removal");
 		addMember(pm, id, employee, "MEMBER");
 
@@ -147,9 +148,9 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void adminManagesMembersOfAnyProjectWithoutBeingAMember() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User admin = createUser(Role.ADMIN);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser admin = createUser(Role.ADMIN);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Admin members");
 
 		mvc.perform(as(admin, post("/api/projects/" + id + "/members"), "{\"userId\":" + employee.getId() + "}"))
@@ -159,23 +160,49 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void deactivatedMembersAreListedAsInactive() throws Exception {
-		User pm = createUser(Role.PROJECT_MANAGER);
-		User employee = createUser(Role.EMPLOYEE);
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
 		long id = createProject(pm, "Leavers");
 		addMember(pm, id, employee, "MEMBER");
 		employee.setActive(false);
-		users.saveAndFlush(employee);
 
 		mvc.perform(as(pm, get("/api/projects/" + id + "/members")))
 				.andExpect(jsonPath("$[1].userId").value(employee.getId()))
 				.andExpect(jsonPath("$[1].active").value(false));
 	}
 
-	private MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request) {
+	/** Users live in the auth service: when it is down the request fails as a whole, with a 503 and no partial change. */
+	@Test
+	void nothingIsChangedWhenTheAuthServiceIsUnreachable() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser employee = createUser(Role.EMPLOYEE);
+		long id = createProject(pm, "Outage");
+		String title = "Never created " + pm.getId();
+
+		directory.setReachable(false);
+		try {
+			mvc.perform(as(pm, post("/api/projects"), "{\"name\":\"" + title + "\"}"))
+					.andExpect(status().isServiceUnavailable())
+					.andExpect(jsonPath("$.error").value("SERVICE_UNAVAILABLE"));
+			mvc.perform(as(pm, post("/api/projects/" + id + "/members"), "{\"userId\":" + employee.getId() + "}"))
+					.andExpect(status().isServiceUnavailable());
+			mvc.perform(as(pm, get("/api/projects/" + id + "/members"))).andExpect(status().isServiceUnavailable());
+		}
+		finally {
+			directory.setReachable(true);
+		}
+
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM projects WHERE name = ?", Long.class, title)).isZero();
+		mvc.perform(as(pm, get("/api/projects/" + id + "/members")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	private MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request) {
 		return request.header(HttpHeaders.AUTHORIZATION, bearer(user));
 	}
 
-	private MockHttpServletRequestBuilder as(User user, MockHttpServletRequestBuilder request, String body) {
+	private MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request, String body) {
 		return as(user, request).contentType(MediaType.APPLICATION_JSON).content(body);
 	}
 }

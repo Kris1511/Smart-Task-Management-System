@@ -12,17 +12,17 @@ import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.taskflow.auth.entity.User;
 import com.taskflow.common.security.Role;
 import com.taskflow.task.web.TaskTestSupport;
+import com.taskflow.testsupport.TestUser;
 
 /** Team members: people in the caller's projects, with workload; nobody from projects they cannot see. */
 class TeamIntegrationTest extends TaskTestSupport {
 
-	private User pm;
-	private User employee;
-	private User otherPm;
-	private User stranger;
+	private TestUser pm;
+	private TestUser employee;
+	private TestUser otherPm;
+	private TestUser stranger;
 	private long projectId;
 	private long otherProjectId;
 
