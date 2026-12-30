@@ -44,7 +44,7 @@ public final class ServiceClient {
 		this.sleeper = sleeper;
 	}
 
-	/** A request that is safe to repeat (GET, or an idempotent PUT/DELETE). */
+	/** A request that is safe to repeat: it only reads, or doing it twice has the same effect as once. */
 	public <T> T read(Function<RestClient, T> request) {
 		return execute(request, true);
 	}

@@ -3,11 +3,13 @@ import type { LoginResponse, Role, User } from '../../api/types'
 
 /**
  * `loading` only exists at start-up while the app tries to restore the session
- * from the refresh cookie; it then becomes `authenticated` or `anonymous`.
+ * from the refresh cookie; it then becomes `authenticated` or `anonymous`, or `unavailable`
+ * when the server could not answer, so it is not known whether the session is still valid.
  */
 export type AuthState =
   | { status: 'loading'; user: null }
   | { status: 'anonymous'; user: null }
+  | { status: 'unavailable'; user: null; message: string }
   | { status: 'authenticated'; user: User }
 
 export interface AuthContextValue {
@@ -15,6 +17,8 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>
   /** Ends the session on the server, then clears local state. Never rejects. */
   logout: () => Promise<void>
+  /** Tries again to restore the session after `unavailable`. */
+  restoreSession: () => void
   hasRole: (...roles: Role[]) => boolean
   /** After the user edits their own profile. */
   updateUser: (user: User) => void

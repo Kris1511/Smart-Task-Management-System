@@ -1,0 +1,13 @@
+# Added to docker-compose.yml by scripts/ci-stack.sh, for a database that lives only as long as the test.
+#   - The digest lengths let check-database-isolation.ps1 see long statements completely.
+#   - The first two settings skip waiting for the disk on every save.
+
+services:
+  mysql:
+    command:
+      - --innodb-flush-log-at-trx-commit=2
+      - --skip-log-bin
+      - --max-digest-length=16384
+      - --performance-schema-max-digest-length=16384
+      - --performance-schema-digests-size=2000
+      - --performance-schema-events-statements-history-long-size=100

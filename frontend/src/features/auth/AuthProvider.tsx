@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { login as loginRequest, logout as logoutRequest, refreshSession } from '../../api/auth'
-import { setSessionHandlers } from '../../api/client'
+import { isTemporaryFailure, setSessionHandlers } from '../../api/client'
 import type { LoginResponse, Role, User } from '../../api/types'
 import { AuthContext, type AuthContextValue, type AuthState } from './AuthContext'
 import { tokenStore } from './tokenStore'
@@ -59,6 +59,8 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
     return () => setSessionHandlers(null)
   }, [clearSession])
 
+  const restoreSession = useCallback(() => setState(LOADING), [])
+
   const restoring = state.status === 'loading'
   useEffect(() => {
     if (!restoring) return
@@ -67,8 +69,9 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
       .then((session) => {
         if (!cancelled) setState({ status: 'authenticated', user: session.user })
       })
-      .catch(() => {
-        if (!cancelled) setState(ANONYMOUS)
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setState(isTemporaryFailure(error) ? { status: 'unavailable', user: null, message: error.message } : ANONYMOUS)
       })
     return () => {
       cancelled = true
@@ -80,11 +83,12 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
       state,
       login,
       logout,
+      restoreSession,
       hasRole: (...roles: Role[]) => state.status === 'authenticated' && roles.includes(state.user.role),
       updateUser,
       applySession,
     }),
-    [state, login, logout, updateUser, applySession],
+    [state, login, logout, restoreSession, updateUser, applySession],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

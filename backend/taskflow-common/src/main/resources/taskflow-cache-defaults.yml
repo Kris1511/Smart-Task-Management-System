@@ -1,0 +1,29 @@
+# Redis, for the services that cache something (task-service, project-service). They import this file next to
+# taskflow-defaults.yml. Redis is optional at run time: without it they work from MySQL, only slower.
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}   # empty = none
+      connect-timeout: 500ms         # the most a request can lose when Redis does not answer
+      timeout: 500ms
+      repositories:
+        enabled: false
+
+management:
+  health:
+    redis:
+      enabled: false                 # a missing cache must not take a working service out of rotation
+
+logging:
+  level:
+    io.lettuce.core.protocol: ERROR       # reports every attempt to reconnect; ProjectCache logs the loss and the return, once
+    io.netty.bootstrap.Bootstrap: ERROR   # on Windows it warns about unknown TCP options for every connection to Redis
+
+taskflow:
+  cache:
+    dashboard-ttl: 45s
+    task-summary-ttl: 45s
+    project-ttl: 2m

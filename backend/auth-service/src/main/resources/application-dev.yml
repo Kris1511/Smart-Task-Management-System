@@ -17,6 +17,9 @@ taskflow:
     refresh:
       cookie-secure: false   # local http://localhost only; prod keeps the default (true)
 
+server:
+  address: 127.0.0.1               # other machines go through the gateway
+
 logging:
   level:
     com.taskflow: DEBUG

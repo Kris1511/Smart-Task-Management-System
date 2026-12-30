@@ -50,6 +50,7 @@ class ServiceClientTest {
 
 	private HttpServer server;
 	private ExecutorService executor;
+	private int closedPort;
 	private ServiceClients clients;
 
 	record Probe(String value) {
@@ -62,15 +63,19 @@ class ServiceClientTest {
 		server.setExecutor(executor);
 		server.createContext("/", this::handle);
 		server.start();
-		int closedPort;
 		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
 			closedPort = socket.getLocalPort();
 		}
+		// As in production. A shorter limit would also hit ordinary answers on a slow machine; only the timeout test sets one.
+		clients = clientsWithReadTimeout(Duration.ofSeconds(5));
+	}
+
+	private ServiceClients clientsWithReadTimeout(Duration readTimeout) {
 		InternalCallProperties properties = new InternalCallProperties("unused-here", Duration.ofSeconds(60),
-				Duration.ofMillis(500), Duration.ofMillis(300), 2, BACKOFF,
+				Duration.ofSeconds(2), readTimeout, 2, BACKOFF,
 				Map.of("probe", URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
 						"down", URI.create("http://127.0.0.1:" + closedPort)));
-		clients = new ServiceClients(RestClient.builder(), properties, tokens, JsonMapper.builder().build(), pauses::add);
+		return new ServiceClients(RestClient.builder(), properties, tokens, JsonMapper.builder().build(), pauses::add);
 	}
 
 	@AfterEach
@@ -149,7 +154,9 @@ class ServiceClientTest {
 
 	@Test
 	void readTimeoutIsUnavailableAndNotRetried() {
-		ServiceClient client = clients.forService("probe");
+		// The first request of all is slow; without this one the short limit could end before the server sees the request.
+		clients.forService("probe").read(rest -> rest.get().uri("/ok").retrieve().body(Probe.class));
+		ServiceClient client = clientsWithReadTimeout(Duration.ofMillis(300)).forService("probe");
 
 		assertThatThrownBy(() -> client.read(rest -> rest.get().uri("/slow").retrieve().body(Probe.class)))
 				.isInstanceOf(ServiceUnavailableException.class);

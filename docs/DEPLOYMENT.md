@@ -1,0 +1,154 @@
+# CI, releases, deployment and operation
+
+Five workflows in `.github/workflows`:
+
+| Workflow | Runs | Does |
+|---|---|---|
+| **CI** (`ci.yml`) | For every pull request | `Backend`: all backend tests. `Frontend`: lint, tests, types, build. `Whole system in containers`: builds the images, starts everything from nothing, runs the browser tests, checks database isolation and the logs. Any failure fails the pull request |
+| **Release** (`release.yml`) | For every change on `main`, or started by hand | The same checks, then publishes exactly the tested images as `ghcr.io/<owner>/<repository>/<service>:<version>`. The version, for example `r12-9560d62`, is the run number and the commit; it never changes afterwards |
+| **Deploy** (`deploy.yml`) | Started by hand, after approval | Backs up the database, puts one published version on the server, checks it, and goes back by itself if it does not work |
+| **Monitor** (`monitor.yml`) | Twice an hour | Looks at the site from outside. When something is wrong it fails, and GitHub sends a mail |
+| **Security scan** (`security.yml`) | Once a week | Looks for known weaknesses in the images of the newest release. When it finds a serious one that has a fix, it fails, and GitHub sends a mail |
+
+On the server:
+
+```text
+Internet ── HTTPS ── Nginx ─┬─ /      ── web app         (container, 127.0.0.1:5173)
+                            └─ /api/  ── API gateway     (container, 127.0.0.1:8080)
+                                            └── four services ── MySQL, Redis   (Docker networks without a way out)
+```
+
+## One-time setup
+
+You need a server with **Ubuntu 24.04**, at least **4 GB of memory**, 2 processors and 40 GB of disk, and an address (domain or
+subdomain) whose DNS entry points to it. At rest everything together uses about 2 GB.
+
+### 1. Server
+
+On your own computer, make the key that GitHub will use for deployments, and copy it with the setup files to the server:
+
+```bash
+ssh-keygen -t ed25519 -N "" -f taskflow-deploy
+scp -r infrastructure taskflow-deploy.pub root@taskflow.example.com:
+```
+
+On the server (some providers give you another user than `root`; then use that one, here and below, with `sudo` on the server):
+
+```bash
+sudo bash infrastructure/scripts/server-setup.sh taskflow.example.com you@example.com taskflow-deploy.pub
+```
+
+The script installs Docker, Nginx and Certbot, opens only SSH, HTTP and HTTPS in the firewall, turns off SSH sign-in with
+passwords (if you have a key there), gets the certificate, and makes the user `deploy` and `/opt/taskflow/.env` with new random
+passwords. It starts the nightly backup and a check every 5 minutes. It can be run again at any time and never replaces `.env`.
+At the end it prints the line for `DEPLOY_KNOWN_HOSTS`.
+
+Whoever may use Docker effectively has root rights on that server, and `deploy` may. So keep the private key only in GitHub.
+
+### 2. GitHub
+
+1. **Protect `main`:** Settings → Rules → Rulesets → New branch ruleset for the default branch. Require a pull request, and require
+   the status checks `Backend`, `Frontend` and `Whole system in containers`. Without this rule the checks run, but do not stop a merge.
+2. **Environment:** Settings → Environments → New environment `production`. Add yourself under *Required reviewers*, and under
+   *Deployment branches* allow only `main`.
+3. **Secrets of that environment** (not of the repository, so that only an approved deployment can read them):
+
+   | Secret | Value |
+   |---|---|
+   | `DEPLOY_HOST` | The address of the server |
+   | `DEPLOY_USER` | `deploy` |
+   | `DEPLOY_SSH_KEY` | Content of the file `taskflow-deploy`; then delete that file |
+   | `DEPLOY_KNOWN_HOSTS` | The line printed by `server-setup.sh` |
+
+4. **Variable of the repository:** Settings → Secrets and variables → Actions → *Variables* → `PRODUCTION_URL`, for example
+   `https://taskflow.example.com`. It turns on the Monitor workflow and the last check of a deployment.
+
+Nothing else is needed for the registry: GitHub gives each run a token of its own. Application passwords and keys are **not** stored
+in GitHub; they are only in `/opt/taskflow/.env` on the server.
+
+### 3. First sign-in
+
+After the first deployment, sign in with your email address and the password from `sudo grep BOOTSTRAP_ADMIN_PASSWORD /opt/taskflow/.env`.
+Change it under *Profile*, then delete that line from the file.
+
+## Deploy
+
+1. Take the version from the summary of the **Release** run.
+2. Actions → **Deploy** → *Run workflow* → enter the version → approve.
+
+The images are fetched while the old version still runs, and the database is backed up. Then the containers are replaced, which
+means **a few minutes without service**: as long as the services need to start. The new version counts as working when all
+containers are healthy, the start page opens, and the API answers through web app and gateway. The workflow shows only the state of
+the containers, not their logs: this repository is public, and so is its output. Logs are on the server.
+
+The five newest versions stay on the server, and always the running and the previous one; older ones are removed.
+
+## Go back
+
+- **Automatic:** if a new version does not work, the deployment starts the previous one again and reports a failure. A service that
+  keeps crashing is noticed after its third restart, anything else after 10 minutes at the latest.
+- **By choice:** run **Deploy** with an earlier version.
+- **Without GitHub**, on the server as the user `deploy` (`cat /opt/taskflow/previous` shows the last working version):
+
+  ```bash
+  bash /opt/taskflow/releases/<version>/infrastructure/scripts/deploy.sh
+  ```
+
+  Works without the registry, for the versions that are still on the server.
+
+**The database does not go back.** Migrations only run forward, so every migration must leave the version before it working: add
+columns and tables first, and remove old ones one release later. If data was damaged, restore the backup made before the deployment.
+
+## Backup and restore
+
+All four databases are saved together every night at 02:30 (UTC on most servers) and before every deployment, in `/opt/taskflow/backups`.
+Backups of 14 days are kept, and always the newest 7. The name shows time and version: `20261230T023000Z_r12-9560d62.sql.gz`.
+
+**Copy them to another computer regularly.** On the server they are lost together with the server. They hold personal data, so
+keep the copies protected:
+
+```bash
+scp -rp root@taskflow.example.com:/opt/taskflow/backups taskflow-backups
+```
+
+**Restore**, on the server as `deploy` (`sudo -iu deploy`). It asks before it starts, saves the present state first, and replaces all data:
+
+```bash
+bash /opt/taskflow/releases/$(cat /opt/taskflow/current)/infrastructure/scripts/restore.sh /opt/taskflow/backups/<file>
+```
+
+**Server lost:**
+
+1. Set up a new one with `server-setup.sh`, and update `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` on GitHub.
+2. Deploy the version in the name of the backup, or a later one.
+3. Copy the backup to the new server, and give it to the user `deploy`:
+
+   ```bash
+   scp <file> root@taskflow.example.com:/opt/taskflow/backups/
+   ssh root@taskflow.example.com chown deploy: /opt/taskflow/backups/<file>
+   ```
+
+4. Restore it, as above.
+
+The new server has other passwords in `.env`; that does not matter. People keep their own passwords and only have to sign in again.
+
+## Watching it
+
+| What | How |
+|---|---|
+| Is everything all right? | Every 5 minutes: containers, site and API over HTTPS, certificate (14 days), disk (85 %), memory, age of the last backup. Result: `journalctl -u taskflow-check` |
+| Mail when it is not | The Monitor workflow reads `https://<address>/status.txt` ("ok" or "problem" and the time, no details). GitHub mails the person who last changed its schedule. GitHub stops schedules in public repositories after 60 days without activity, and tells you before |
+| State of the containers | `docker ps`, memory: `docker stats --no-stream` |
+| Logs of a service | `docker logs taskflow-task-service-1` (at most 30 MB each). Every answer has an `X-Request-Id`; the same number is in the logs of all services |
+| Logs of the web server | `/var/log/nginx/` |
+| Backups | `journalctl -u taskflow-backup` |
+
+## Security updates
+
+- **By themselves:** the certificate and Ubuntu's security updates.
+- **Docker on the server:** `sudo apt update && sudo apt upgrade` now and then (a short outage), and restart the server when Ubuntu
+  asks for it. Everything starts again by itself.
+- **TaskFlow's images:** when the **Security scan** fails, start **Release** by hand and deploy the new version. It contains the newest
+  updates of the base systems. If the scan still fails afterwards, a version in `frontend/Dockerfile`, `backend/Dockerfile`,
+  `backend/pom.xml` or `frontend/package.json` has to be raised; its log says which.
+- **MySQL and Redis:** their versions are in `infrastructure/docker-compose.yml`. Raise them there now and then, within MySQL 8.4 and Redis 8.

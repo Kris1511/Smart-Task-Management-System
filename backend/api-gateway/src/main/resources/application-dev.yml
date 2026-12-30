@@ -1,0 +1,10 @@
+# Local development: takes CORS_ALLOWED_ORIGINS (and any changed ports or URLs) from the repository-root .env
+# (git-ignored), read when started from backend/api-gateway.
+
+spring:
+  config:
+    import: optional:file:../../.env[.properties]
+
+logging:
+  level:
+    com.taskflow: DEBUG

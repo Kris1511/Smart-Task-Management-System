@@ -1,0 +1,14 @@
+# What is different on the production server. deploy.sh uses it on top of docker-compose.yml.
+# The web app and the gateway stay on 127.0.0.1; HTTPS comes from Nginx on the server itself (nginx/taskflow.conf).
+
+services:
+  mysql:
+    ports: !reset []              # no way in except for the services
+    networks: !override [data]
+    mem_limit: 1g
+    command: ["--binlog-expire-logs-seconds=259200"]   # MySQL's change log: 3 days instead of 30, to save disk space
+
+  redis:
+    ports: !reset []
+    networks: !override [data]
+    mem_limit: 128m

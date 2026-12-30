@@ -1,0 +1,30 @@
+# Web server, health endpoint and logging settings of every TaskFlow process: the services (through
+# taskflow-defaults.yml) and the gateway.
+
+server:
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health            # nothing else, not even the list of endpoints at /actuator
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    # Adds the correlation ID (see CorrelationIdFilter) to every log line.
+    level: "%5p [%X{requestId:-}]"

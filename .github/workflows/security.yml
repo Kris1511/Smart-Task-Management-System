@@ -1,0 +1,49 @@
+# Once a week: looks for known weaknesses in the newest release. New ones become known all the time, also when nothing here
+# changes. Fails when there is a serious one that has a fix, and GitHub sends a mail then. What to do: docs/DEPLOYMENT.md,
+# "Security updates".
+name: Security scan
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  images:
+    name: Images of the newest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read      # which release is the newest
+      packages: read     # its images
+    env:
+      SCANNER: anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
+      TOKEN: ${{ github.token }}
+    steps:
+      - name: Find the newest release
+        id: newest
+        run: |
+          set -euo pipefail
+          version=$(GH_TOKEN=$TOKEN gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch main --status success \
+            --limit 1 --json number,headSha --jq '.[] | "r\(.number)-\(.headSha[0:7])"')
+          [ -n "$version" ] || echo "::notice::Nothing has been released yet."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Look for weaknesses rated high or critical that have a fix
+        if: steps.newest.outputs.version != ''
+        env:
+          VERSION: ${{ steps.newest.outputs.version }}
+        run: |
+          set -uo pipefail
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN" || exit 1
+          failed=""
+          for name in web api-gateway auth-service project-service task-service notification-service; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}/$name:$VERSION"
+            echo "::group::$name $VERSION"
+            docker pull --quiet "$image" && docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro -v scanner:/db \
+              -e GRYPE_DB_CACHE_DIR=/db "$SCANNER" "docker:$image" --only-fixed --fail-on high || failed+=" $name"
+            echo "::endgroup::"
+          done
+          docker logout ghcr.io
+          [ -z "$failed" ] || { echo "::error::$VERSION has known weaknesses with a fix, or could not be scanned:$failed"; exit 1; }

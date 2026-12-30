@@ -1,0 +1,46 @@
+# Looks at the running site from outside, twice an hour. When this fails, GitHub sends a mail to the person who last changed
+# the schedule below. What is wrong is in the server's log: journalctl -u taskflow-check
+# Does nothing until the repository variable PRODUCTION_URL is set (docs/DEPLOYMENT.md).
+name: Monitor
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: monitor
+
+jobs:
+  site:
+    name: Site
+    if: vars.PRODUCTION_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      # Tried again for a quarter of an hour, because an update takes a few minutes.
+      - name: Start page, API, certificate, and the server's own report
+        env:
+          URL: ${{ vars.PRODUCTION_URL }}
+          PAUSE: "180"
+        run: |
+          set -uo pipefail
+          check() {
+            local state time page api
+            read -r state time < <(curl -fsS -m 15 "$URL/status.txt") || { echo "no report from the server"; return 1; }
+            [ "$state" = ok ] || { echo "the server reports a problem"; return 1; }
+            [ $(($(date +%s) - time)) -lt 900 ] || { echo "the server's report is older than 15 minutes"; return 1; }
+            page=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$URL/")
+            [ "$page" = 200 ] || { echo "the start page answers $page"; return 1; }
+            api=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$URL/api/auth/me")
+            [ "$api" = 401 ] || { echo "the API answers $api without sign-in, expected 401"; return 1; }
+          }
+          for attempt in 1 2 3 4 5 6; do
+            if problem=$(check); then echo "The site is fine."; exit 0; fi
+            echo "$(date -u +%T) $problem"
+            [ "$attempt" = 6 ] || sleep "$PAUSE"
+          done
+          echo "::error::$problem"
+          exit 1

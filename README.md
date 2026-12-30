@@ -9,6 +9,7 @@ and receive in-app notifications.
 - **Delivery:** Docker Compose, GitHub Actions, Nginx
 
 Requirements: [docs/SRS_v1.0.pdf](docs/SRS_v1.0.pdf) · Plan and phase status: [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) ·
+CI, releases, server, backups and monitoring: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) ·
 Agent rules: [CLAUDE.md](CLAUDE.md)
 
 ## Status
@@ -23,7 +24,11 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 | 5 — Tasks & workflow | Done — task CRUD, assignment, status workflow, comments, history, list/board, filters, project progress |
 | 6 — Dashboard & notifications | Done — live dashboard (time-zone aware), in-app notifications with unread badge, due-soon reminders |
 | 7 — Remaining screens | Done — analytics with trends, calendar, team members and workload, CSV reports (Admin/PM), profile and password change, notification and calendar settings, help |
-| 8–12 | Not started |
+| 8 — Services & gateway | Done — gateway and four services with a database each, script to move existing data, end-to-end tests in a real browser |
+| 9 — Redis cache | Done — dashboard, task counts and project details cached for a short time, cleared by every change; works without Redis |
+| 10 — Docker and Ngrok | Done — the whole system starts with one command; see [Run everything in Docker](#run-everything-in-docker) |
+| 11 — CI/CD | Workflows written and rehearsed on a computer; they run on GitHub once they are pushed and the [setup](docs/DEPLOYMENT.md#one-time-setup) is done |
+| 12 — Production readiness | Server setup, HTTPS, firewall, backups, restore and monitoring written and rehearsed on a simulated server; open: a real server and address |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -37,41 +42,119 @@ API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 Maven is **not** required globally — the backend ships a Maven Wrapper (`mvnw`, downloads Maven 3.10 on first use).
 
+## Run everything in Docker
+
+The shortest way to a running TaskFlow; needs only Docker Desktop, about 2.5 GB of free memory, and ports 3307, 5173, 6379 and
+8080. From the repository root:
+
+```bash
+# 1. Settings: copy, then replace every placeholder (the comments in the file say how to make each value)
+cp .env.example .env
+
+# 2. Build the images and start everything; --wait returns when all parts are healthy. The first build downloads the
+#    libraries and takes several minutes, a start one to five.
+docker compose --env-file .env -f infrastructure/docker-compose.yml up -d --build --wait
+```
+
+Open http://localhost:5173 and sign in with `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` (see
+[Signing in](#signing-in)). Use Chrome, Edge or Firefox: Safari may refuse the secure session cookie on
+`http://localhost`.
+
+| To | Run `docker compose --env-file .env -f infrastructure/docker-compose.yml …` |
+|---|---|
+| See the state | `ps` |
+| Read the logs of one part | `logs -f task-service` |
+| Rebuild after a change | `up -d --build --wait` |
+| Stop, keeping the data | `down` (**never** add `-v`: that deletes the database) |
+
+What starts: MySQL, Redis, `db-setup` (creates the services' databases and accounts, then ends), the four services, the gateway
+and the web app. If something does not start, `logs db-setup` and the log of that service name the missing setting.
+
+- It is the same configuration as in production (profile `prod`), without HTTPS.
+- Programs run as ordinary users on a read-only file system. The web app and the gateway have no connection to MySQL and Redis;
+  the services have none to the internet. Every published port is reachable from this computer only.
+- Run either this or the development setup below, not both: they use the same ports. They share the same database.
+- If you used TaskFlow up to Phase 7, its data has to be moved first: do steps 1 and 2 of the setup below, then come back here.
+  Until then `db-setup` refuses to start (`WITHOUT_OLD_DATA=yes` in `.env` starts empty on purpose).
+
+### Showing it to someone outside (Ngrok)
+
+For a short test with **made-up data** only, never as hosting. Needs an [ngrok](https://ngrok.com) account and its token set up
+once with `ngrok config add-authtoken`.
+
+```bash
+ngrok http 127.0.0.1:8080 --inspect=false    # prints a public https:// address; stop it with Ctrl+C when done
+                                             # (the free plan has one address, so one tunnel at a time)
+```
+
+This publishes the API gateway and nothing else: MySQL, Redis, the services and their `/internal` paths stay unreachable, and
+sign-in is required as always. Of the management endpoints only `/actuator/health` answers, with nothing but the status. Check it from another network with
+`curl https://<address>/api/auth/me`, which must answer `401`. Point the tunnel at port 5173 instead to show the web app; then
+add the `https://` address to `CORS_ALLOWED_ORIGINS` and start again.
+
 ## Local setup
 
-> **Phase 8 is in progress.** The backend is being split into services. Right now it is two processes
-> (`auth-service` on 8081 and `taskflow-app` on 8080) with no gateway in front yet, and the existing data has not
-> been copied to the new per-service databases. Until steps 7–8 of the phase are done, the steps below do **not** give
-> a working web UI from this version. The last version that runs as one application is commit `a7a7cf5` (Phase 7).
+For working on the code: MySQL and Redis in Docker, everything else directly on this computer.
+
+The backend is a gateway on 8080 and four services (`auth-service` on 8081, `project-service` on 8082, `task-service` on
+8083 and `notification-service` on 8084), each service with its own database (see [Architecture](#architecture)). The last
+version that runs as one application is commit `a7a7cf5` (Phase 7).
 
 Run every command from the repository root unless stated otherwise.
 
 ```bash
 # 1. Environment — copy, then replace every placeholder with a long random value.
 #    JWT_SECRET: openssl rand -base64 48
+#    INTERNAL_TOKEN_SECRET: a different openssl rand -base64 48
+#    AUTH_ / PROJECT_ / TASK_ / NOTIFICATION_DB_PASSWORD: one value per service, openssl rand -base64 24
 #    BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD: the first administrator (see "Signing in")
 cp .env.example .env
 
-# 2. Database (MySQL 8.4 in Docker, bound to 127.0.0.1:3307)
-docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mysql
+# 2. Database and cache (MySQL 8.4 on 127.0.0.1:3307 and Redis on 127.0.0.1:6379, both in Docker)
+docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mysql redis
 docker compose --env-file .env -f infrastructure/docker-compose.yml ps     # wait for "healthy"
 
-# 3. Backend (http://localhost:8080) — reads the root .env, applies Flyway migrations on start
-cd backend
-./mvnw -pl taskflow-app -am spring-boot:run -Dspring-boot.run.profiles=dev
-#   Windows PowerShell: .\mvnw.cmd -pl taskflow-app -am spring-boot:run "-Dspring-boot.run.profiles=dev"
+#    One database and one MySQL account per service (safe to re-run; taskflow_db is not touched)
+powershell -ExecutionPolicy Bypass -File infrastructure/scripts/provision-service-databases.ps1
 
-# 4. Frontend (http://localhost:5173) — in a second terminal, from the repository root; proxies /api to the backend
+#    Only if you used TaskFlow up to Phase 7: stop that version, then copy its data, before step 3 (see "Moving existing data")
+powershell -ExecutionPolicy Bypass -File infrastructure/scripts/copy-data-to-service-databases.ps1
+
+# 3. Backend — starts the gateway and the four services in the background and waits until they are healthy. Builds them the
+#    first time; after changing backend code, add -Build. Logs: .run/logs
+powershell -ExecutionPolicy Bypass -File infrastructure/scripts/start-backend.ps1
+#    Stop them again with: powershell -ExecutionPolicy Bypass -File infrastructure/scripts/stop-backend.ps1
+
+# 4. Frontend (http://localhost:5173) — in another terminal, from the repository root; proxies /api to the gateway on 8080
 cd frontend
 npm install
 npm run dev
 ```
 
-Check the backend: `curl http://localhost:8080/actuator/health` → `{"status":"UP",...}`
+Check the gateway: `curl http://localhost:8080/actuator/health` → `{"status":"UP",...}`; 8081–8084 are the services. In the
+`dev` profile the services accept connections from this computer only; everything else goes through the gateway.
+
+The scripts are for Windows PowerShell. Elsewhere, or to run a service in a terminal of its own, start each module by hand
+as shown under [Backend](#backend), in any order.
+
+### Moving existing data
+
+Up to Phase 7 all data was in one database, `taskflow_db`; no service uses it any more.
+`copy-data-to-service-databases.ps1` copies it to the services' databases: users and sessions, projects and members, tasks
+with comments and history, notifications and preferences. IDs and passwords stay the same. It only reads `taskflow_db`,
+which stays as a backup, and compares every copied table with the original by row count and checksum.
+
+- A `.env` from Phase 7 needs five more values first: the four `…_DB_PASSWORD` settings and `INTERNAL_TOKEN_SECRET`
+  (see `.env.example`). Then run `provision-service-databases.ps1`.
+- Run it **before** the services start for the first time. `start-backend.ps1` refuses to start while there is uncopied data
+  (`-WithoutOldData` starts empty on purpose).
+- Stop the old application first; the script refuses to run while it is connected.
+- It copies nothing if a service database already holds data. `-Replace` **deletes** what the service databases hold and
+  copies again: anything added since the first copy is lost.
 
 ### Signing in
 
-On its first start against an **empty** database the backend creates one ADMIN from
+On its first start against an **empty** database `auth-service` creates one ADMIN from
 `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` (8–64 characters, mixing letters with digits or
 symbols). Once any user exists these variables are ignored; remove the password from `.env` afterwards.
 Sign in at http://localhost:5173 with that account and add everyone else under **User Management**.
@@ -80,57 +163,124 @@ Sessions: the access token (15 min) lives in memory; an HttpOnly refresh cookie 
 use) restores the session after a reload. Five failed sign-ins for one email (or twenty from one IP) within
 15 minutes block further attempts for that window.
 
-Stop the database with `docker compose --env-file .env -f infrastructure/docker-compose.yml down`
+Stop the database and the cache with `docker compose --env-file .env -f infrastructure/docker-compose.yml down`
 (data is kept in the `taskflow_mysql_data` volume; **do not** add `-v` unless you want to delete it).
+
+## Architecture
+
+```
+Browser ── web app (5173) ── /api ──> api-gateway (8080)
+                                        ├─> auth-service (8081) ──────────> taskflow_auth
+                                        ├─> project-service (8082) ───────> taskflow_project
+                                        ├─> task-service (8083) ──────────> taskflow_task
+                                        └─> notification-service (8084) ──> taskflow_notification
+```
+
+The gateway is the only entry point: it forwards a fixed list of `/api` paths and answers `404` to everything else. It makes
+no access decisions; every service checks the token and the caller's rights itself. No service reads another's database: its
+MySQL account has no rights there, and what it needs it asks for over HTTP.
+
+| Service | Asks | While it is down |
+|---|---|---|
+| `auth-service` | – | No sign-in and no session renewal; pages that show people or check accounts answer `503` |
+| `project-service` | `auth-service` for names and accounts; `task-service` to unassign a member who is being removed | Projects, tasks, dashboard, team, analytics and reports answer `503`: access is never assumed |
+| `task-service` | `project-service` for access; `auth-service` for names and accounts; sends task events to `notification-service` | Tasks, dashboard, team, analytics and reports answer `503`, and no project member can be removed |
+| `notification-service` | `auth-service` for names and accounts; `task-service` for tasks that are due soon | Everything else works; notifications for changes made meanwhile are lost, due-soon reminders are caught up |
+
+**Calls between services** go to `/internal/**`, which the gateway never forwards, with a short-lived service token signed
+with `INTERNAL_TOKEN_SECRET` (never a user's token). Each attempt waits at most 2 s for the connection and 5 s for the answer,
+with at most two retries, and only where repeating is safe. If the other service does not answer, the request fails with
+`503 SERVICE_UNAVAILABLE`. Notifications are the exception: task events are sent in the background after the task change is
+saved, so a missing notification service never delays or fails the change itself.
+
+### Cache
+
+Redis holds short-lived copies of figures that are read often and take several queries. MySQL stays the source of truth.
+
+| Key | What | Used by | Lives at most |
+|---|---|---|---|
+| `dashboard:user:{userId}` | The user's dashboard | `GET /api/dashboard/summary` | 45 s |
+| `project:{projectId}:task-summary` | Task counts of a project | `GET /api/tasks/progress` | 45 s |
+| `project:{projectId}` | Owner name and member count of a project | `GET /api/projects`, `GET /api/projects/{id}` | 2 min |
+| `project:{projectId}:changed` | A random mark, replaced after every change to the project, its members or its tasks | all of the above | 30 min |
+
+- **Changes show at once.** A copy is stored with the marks that were there before it was computed, and it counts only while they
+  are the same. So one mark clears the copies of everybody who sees the project, and a copy made while somebody was saving is
+  never used.
+- **Access is never cached.** What the caller may see is asked first, every time; only the figures come from the cache.
+- **What can lag:** a changed user name, job title or deactivated account, on a dashboard for up to 45 s, as a project's owner
+  for up to 2 min.
+- **Without Redis** everything is computed from MySQL. A service whose Redis stops answering loses at most half a second per
+  question, logs the loss once, and uses the cache again as soon as it is back. Changes saved in between can be missing from an older
+  copy until it expires, 45 s for dashboards and task counts.
+
+The code is `ProjectCache` in `taskflow-common`; lifetimes and limits are in `taskflow-cache-defaults.yml`. New code that changes
+a project, its members or its tasks must call `projectChanged`. To look inside:
+`docker compose --env-file .env -f infrastructure/docker-compose.yml exec redis redis-cli --scan`
+(add `--askpass` before `--scan` if `REDIS_PASSWORD` is set).
 
 ## Backend
 
 | Command (in `backend`) | Purpose |
 |---|---|
-| `./mvnw -T 2 clean verify` | Compile and run all tests, independent modules in parallel (needs Docker running — tests use Testcontainers MySQL). Keep `clean`: Phase 8 moves files between modules and old build output would be picked up |
+| `./mvnw -T 2 clean verify` | Compile and run all tests, independent modules in parallel (needs Docker running — tests use MySQL and Redis in containers). Keep `clean` after switching to another version: old build output would be picked up |
 | `./mvnw -pl <service> -am spring-boot:run -Dspring-boot.run.profiles=dev` | Run one service against the Docker MySQL from `.env` |
-| `./mvnw -pl <service> -am spring-boot:test-run` | Run one service against a throwaway Testcontainers MySQL (no `.env` needed) |
+| `./mvnw -pl <service> -am spring-boot:test-run` | Run one service against a throwaway MySQL, and Redis where it is used (no `.env` needed) |
 
-`<service>` is `auth-service` or `taskflow-app`; `-am` builds the shared modules first. Modules of the build
-(`backend/pom.xml`):
+`<service>` is `api-gateway`, `auth-service`, `project-service`, `task-service` or `notification-service`; `-am` builds the
+shared modules first (`test-run` does not apply to the gateway, which has no database). Modules of the build (`backend/pom.xml`):
 
 | Module | What it is | Port | Database |
 |---|---|---|---|
-| `taskflow-common` | Shared library: error format, JWT validation, `CurrentUser`, request IDs, paging, service-to-service calls, contracts between services, shared YAML defaults | – | – |
-| `taskflow-test-support` | Test helpers: MySQL container, test tokens, fake user directory, checks every service must pass | – | – |
+| `taskflow-common` | Shared library: error format, JWT validation, `CurrentUser`, request IDs, paging, service-to-service calls, contracts between services, the cache, shared YAML defaults | – | – |
+| `taskflow-test-support` | Test helpers: MySQL and Redis containers, test tokens, fake user directory, checks every service must pass | – | – |
+| `api-gateway` | The only public entry point: routes `/api/**` to the services, cross-origin rules, request IDs | 8080 | – |
 | `auth-service` | Users, sign-in, tokens, profiles, user administration | 8081 | `taskflow_auth` |
-| `taskflow-app` | Not yet extracted: projects, tasks, notifications, dashboard, team, analytics, reports | 8080 | `taskflow_db` |
+| `project-service` | Projects, members, and who may see or manage a project | 8082 | `taskflow_project` |
+| `task-service` | Tasks, comments, history; dashboard, team, analytics and reports | 8083 | `taskflow_task` |
+| `notification-service` | In-app notifications, notification preferences, due-soon reminders | 8084 | `taskflow_notification` |
 
-**Service-to-service calls** go to `/internal/**` with a short-lived service token signed with
-`INTERNAL_TOKEN_SECRET` (never a user's token) through `ServiceClient`: 2 s connect and 5 s read timeout, at most two
-retries where repeating is safe, and `503 SERVICE_UNAVAILABLE` when the other service does not answer.
+Profiles: `dev` (local Docker MySQL, reads root `.env`), `prod` (addresses, databases and secrets from environment variables,
+listed in each module's `application-prod.yml`, in `taskflow-defaults.yml` and in `taskflow-cache-defaults.yml`; if one without a default is missing, the
+process does not start). Tests use no profile; Testcontainers supplies the database.
 
-Profiles: `dev` (local Docker MySQL, reads root `.env`), `prod` (every value from environment variables,
-no defaults). Tests use no profile; Testcontainers supplies the database.
-
-Structure — each top-level package is a module that is, or in Phase 8 becomes, its own service:
+Structure — each top-level package is a module; every service holds one, `task-service` two:
 
 ```
 backend/taskflow-common/src/main/java/com/taskflow/
 ├── common/          error handling, correlation IDs, pagination, base entity, Clock,
 │                    security/ (JWT validation, shared SecurityConfig + SecurityRules hook, CurrentUser, Role),
-│                    internal/ (service tokens, /internal/** security, ServiceClient)
-└── auth/api/        UserDirectory: how other services look up users, and its HTTP client
+│                    internal/ (service tokens, /internal/** security, ServiceClient),
+│                    cache/ (ProjectCache)
+├── auth/api/        UserDirectory: how other services look up users, and its HTTP client
+├── project/api/     ProjectDirectory: project access checks and lookups, and its HTTP client
+├── task/api/        task events; DueTaskQuery and TaskAssignments (unassign a removed member) with their HTTP clients
+└── notification/api/ TaskEventReceiver: where task events go, and its HTTP client
+
+backend/api-gateway/src/main/java/com/taskflow/
+└── gateway/         route table (RouteConfig), path check, forwarded headers, CORS, 503/504 for services that do not answer
 
 backend/auth-service/src/main/java/com/taskflow/
 └── auth/            users, login, token issuing (auth/security), refresh tokens, rate limiting, user administration
 
-backend/taskflow-app/src/main/java/com/taskflow/
-├── config/          clients for modules that are already separate services
-├── project/         projects, members, access rules (ProjectAccess); api/ = ProjectDirectory for other modules
-├── task/            tasks, comments, history, progress; reads projects only via project.api
-├── notification/    in-app notifications: task-event listener, due-soon reminders, read/unread
-└── dashboard/       dashboard summary, composed from project.api, task.api and auth.api
+backend/project-service/src/main/java/com/taskflow/
+├── config/          clients for the auth and task services
+└── project/         projects, members, access rules (ProjectAccess), internal lookups for the other services
+
+backend/task-service/src/main/java/com/taskflow/
+├── config/          clients for the auth, project and notification services
+├── task/            tasks, comments, history, progress, sending task events; reads projects only via project.api
+└── dashboard/       dashboard, team, analytics and reports; no tables, composed from project.api, task.api and auth.api
+
+backend/notification-service/src/main/java/com/taskflow/
+├── config/          clients for the auth and task services
+└── notification/    turns task events into notifications, due-soon reminders, preferences, read/unread
 ```
 
 Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
 (no cross-module foreign keys), and other modules read users only through `auth.api.UserDirectory`; each service's
-schema is owned by its own Flyway migrations (`src/main/resources/db/migration`, file names prefixed with the module, e.g. `V1__auth_create_users.sql`); controllers return DTOs, never entities.
+schema is owned by its own Flyway migrations (`src/main/resources/db/migration`, file names prefixed with the module, e.g.
+`V1__auth_create_users.sql`); controllers return DTOs, never entities.
 
 Security: every endpoint requires a valid JWT unless listed as public in
 [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md). Controllers get the caller from a `CurrentUser` parameter
@@ -155,12 +305,35 @@ Demo mode covers the dashboard and user management only; Projects, Tasks and Not
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Dev server on port 5173 (proxies `/api` to `localhost:8080`) |
+| `npm run dev` | Dev server on port 5173 (proxies `/api` to the gateway on `localhost:8080`) |
 | `npm run dev:demo` | Dev server with demo data, no backend needed |
 | `npm run build` | Type-check and production build |
 | `npm run typecheck` | TypeScript only |
 | `npm run lint` | oxlint |
 | `npm test` | Vitest + React Testing Library (run once) |
+| `npm run test:e2e` | The browser tests alone, against the system in `E2E_BASE_URL`; normally started by `run-e2e.ps1` (see [End-to-end tests](#end-to-end-tests)) |
+
+## End-to-end tests
+
+```bash
+# From the repository root; takes about 3 minutes, on battery up to 8. After changing backend code, add -Build.
+powershell -ExecutionPolicy Bypass -File infrastructure/scripts/run-e2e.ps1
+```
+
+This starts a complete, separate TaskFlow (temporary MySQL and Redis, the gateway, the four services and the built web app) with an empty
+database, made-up passwords and its own ports (13307, 15173, 16379, 18080–18084). It can run beside the normal development version
+and never touches its data. It needs Docker, Google Chrome, `npm install` in `frontend`, and roughly 2.5 GB of free memory. Then it:
+
+1. runs the browser tests in `frontend/e2e` (Playwright): sign-in, accounts, projects, members, tasks, notifications,
+   dashboard numbers, access by outsiders and by other roles, the cache, every screen, report download, sessions; then one more
+   after stopping Redis;
+2. runs `check-database-isolation.ps1`, which proves that each service uses its own database only: tables, links between
+   databases, account rights, really refused reads, and every statement MySQL recorded during the test;
+3. checks that the cache was really used, and that the services logged no errors, passwords or keys.
+
+Everything is removed afterwards. After a failure, the service logs are in `.run/e2e-logs`, and screenshots and traces in
+`frontend/test-results`. If a run was interrupted hard, `run-e2e.ps1 -CleanUp` removes what it left.
+`check-database-isolation.ps1` also works on the development database, with the `.env` in the repository root.
 
 ## Frontend structure
 
@@ -183,7 +356,7 @@ frontend/src/
 | Component | Port |
 |---|---|
 | Frontend (Vite) | 5173 |
-| API Gateway / backend | 8080 |
-| Auth / Project / Task / Notification services (Phase 8) | 8081–8084 |
+| API gateway | 8080 |
+| Auth / Project / Task / Notification service | 8081 / 8082 / 8083 / 8084 |
 | MySQL (Docker) | **3307** (3306 is taken by a local MySQL) |
-| Redis | 6379 |
+| Redis (Docker) | 6379 |

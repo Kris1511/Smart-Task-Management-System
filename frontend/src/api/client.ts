@@ -44,7 +44,7 @@ apiClient.interceptors.request.use((config) => {
 export interface SessionHandlers {
   /** A refresh succeeded; the provider stores the (possibly updated) user. */
   onRefreshed: (session: LoginResponse) => void
-  /** The session cannot be renewed; the provider signs the user out locally. */
+  /** The server refused to renew the session; the provider signs the user out locally. */
   onExpired: () => void
 }
 
@@ -77,6 +77,14 @@ export function refreshSession(): Promise<LoginResponse> {
   return refreshInFlight
 }
 
+/**
+ * True when the server could not be reached or could not answer right now, as opposed to refusing the request.
+ * A session that could not be renewed for such a reason may still be valid, so it must not be ended.
+ */
+export function isTemporaryFailure(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500)
+}
+
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
 apiClient.interceptors.response.use(
@@ -99,7 +107,8 @@ apiClient.interceptors.response.use(
     let session: LoginResponse
     try {
       session = await refreshSession()
-    } catch {
+    } catch (refreshError) {
+      if (isTemporaryFailure(refreshError)) throw refreshError
       sessionHandlers?.onExpired()
       throw apiError
     }

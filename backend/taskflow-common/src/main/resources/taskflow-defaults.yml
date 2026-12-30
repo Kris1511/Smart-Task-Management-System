@@ -4,6 +4,8 @@
 # A profile file (application-prod.yml) or the environment can still override a value on purpose.
 
 spring:
+  config:
+    import: classpath:taskflow-web-defaults.yml   # server, health and logging; the gateway uses only those
   jpa:
     open-in-view: false
     hibernate:
@@ -23,33 +25,6 @@ taskflow:
       secret: ${JWT_SECRET:}                 # base64, ≥ 32 bytes; startup fails if missing
       issuer: ${JWT_ISSUER:taskflow}
       audience: taskflow-api
-    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   internal:
     # Service-to-service calls. Required: startup fails if missing, weak or equal to JWT_SECRET.
     token-secret: ${INTERNAL_TOKEN_SECRET}
-
-server:
-  shutdown: graceful
-  error:
-    include-message: never
-    include-stacktrace: never
-    include-binding-errors: never
-    include-exception: false
-    whitelabel:
-      enabled: false
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      show-details: never
-      probes:
-        enabled: true
-
-logging:
-  pattern:
-    # Adds the correlation ID (see CorrelationIdFilter) to every log line.
-    level: "%5p [%X{requestId:-}]"

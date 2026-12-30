@@ -10,6 +10,9 @@ spring:
 
 server:
   port: ${AUTH_SERVICE_PORT:8081}
+  # The gateway sends the client's address in X-Forwarded-For; the sign-in rate limit counts by it. Tomcat accepts the
+  # header from private addresses only. Safe as long as nothing but the gateway can reach this service.
+  forward-headers-strategy: native
 
 taskflow:
   security:

@@ -1,0 +1,117 @@
+# Every check a change has to pass. Runs for each pull request; release.yml runs it for each change on main.
+#
+# Actions are pinned to a commit, because a tag can be moved to other code. No secrets are used here, so pull requests
+# from forks run the same checks.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the images to build and hand over as the artifact "images"; empty = only test
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# A new commit in a pull request replaces the run of the one before.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Build and run all tests
+        run: ./mvnw -B -ntp -T 2 verify
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-reports
+          path: backend/*/target/surefire-reports/
+          retention-days: 7
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - name: Check the types and build
+        run: npm run build
+
+  system:
+    name: Whole system in containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TASKFLOW_VERSION: ${{ inputs.version || 'ci' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the browser tests
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Build the images
+        run: bash infrastructure/scripts/ci-stack.sh build
+      - name: Start everything from nothing
+        run: bash infrastructure/scripts/ci-stack.sh start
+      - name: Browser tests, database isolation, logs
+        run: bash infrastructure/scripts/ci-stack.sh test
+      - name: Show the logs
+        if: failure()
+        run: bash infrastructure/scripts/ci-stack.sh logs
+      - name: Keep screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-results
+          path: frontend/test-results/
+          retention-days: 7
+      - name: Save the tested images
+        if: inputs.version != ''
+        run: bash infrastructure/scripts/ci-stack.sh save images.tar.gz
+      - name: Hand over the tested images
+        if: inputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images.tar.gz
+          compression-level: 0
+          retention-days: 1

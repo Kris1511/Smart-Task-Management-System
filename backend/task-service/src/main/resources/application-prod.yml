@@ -1,0 +1,25 @@
+# Production: every value must be supplied by the environment / secret store.
+# No defaults on purpose — a missing variable stops startup instead of using a wrong value.
+
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT}/${TASK_DB_NAME}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&sslMode=PREFERRED
+    username: ${TASK_DB_USERNAME}
+    password: ${TASK_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      password: ${REDIS_PASSWORD}
+
+taskflow:
+  internal:
+    services:
+      auth: ${AUTH_SERVICE_URL}
+      project: ${PROJECT_SERVICE_URL}
+      notification: ${NOTIFICATION_SERVICE_URL}
+
+logging:
+  level:
+    root: INFO

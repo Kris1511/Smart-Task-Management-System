@@ -23,8 +23,11 @@
 	<modules>
 		<module>taskflow-common</module>
 		<module>taskflow-test-support</module>
+		<module>api-gateway</module>
 		<module>auth-service</module>
-		<module>taskflow-app</module>
+		<module>project-service</module>
+		<module>task-service</module>
+		<module>notification-service</module>
 	</modules>
 
 	<properties>

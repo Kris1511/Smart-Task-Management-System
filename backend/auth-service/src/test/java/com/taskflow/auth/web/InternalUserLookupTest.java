@@ -5,8 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.net.URI;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,11 +23,10 @@ import com.taskflow.auth.api.HttpUserDirectory;
 import com.taskflow.auth.api.UserLookupRequest;
 import com.taskflow.auth.api.UserSummary;
 import com.taskflow.auth.entity.User;
-import com.taskflow.common.internal.InternalCallProperties;
 import com.taskflow.common.internal.InternalTokenService;
-import com.taskflow.common.internal.ServiceClients;
 import com.taskflow.common.security.Role;
 import com.taskflow.support.IntegrationTestSupport;
+import com.taskflow.testsupport.LocalServiceClient;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,9 +50,7 @@ class InternalUserLookupTest extends IntegrationTestSupport {
 	private JsonMapper jsonMapper;
 
 	private HttpUserDirectory client() {
-		InternalCallProperties properties = new InternalCallProperties("set", Duration.ofSeconds(60), Duration.ofSeconds(2),
-				Duration.ofSeconds(10), 0, Duration.ZERO, Map.of("auth", URI.create("http://localhost:" + port)));
-		return new HttpUserDirectory(new ServiceClients(restClient, properties, tokens, jsonMapper).forService("auth"));
+		return new HttpUserDirectory(LocalServiceClient.create("auth", port, restClient, tokens, jsonMapper));
 	}
 
 	@Test

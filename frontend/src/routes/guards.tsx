@@ -1,15 +1,21 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
 import type { Role } from '../api/types'
-import { LoadingState } from '../components/ui/States'
+import { ErrorState, LoadingState } from '../components/ui/States'
 import { useAuth } from '../features/auth/AuthContext'
 import { ForbiddenPage } from './ErrorPages'
 
 /** Requires a signed-in user; otherwise redirects to /login and remembers the target. */
 export function RequireAuth() {
-  const { state } = useAuth()
+  const { state, restoreSession } = useAuth()
   const location = useLocation()
 
   if (state.status === 'loading') return <SessionRestoring />
+  if (state.status === 'unavailable') {
+    // Not the login page: the session may well be valid, the server just cannot confirm it right now.
+    return (
+      <ErrorState title="Couldn't restore your session" message={state.message} onRetry={restoreSession} className="min-h-full" />
+    )
+  }
   if (state.status !== 'authenticated') {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }

@@ -69,12 +69,13 @@ public abstract class ServiceBaselineTests {
 	}
 
 	@Test
-	void sensitiveActuatorEndpointsAreNotExposed() throws Exception {
-		// Anonymous callers are stopped by the security filter before routing ...
-		mvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
-		// ... and even an administrator finds nothing: the endpoints are not exposed at all.
-		mvc.perform(get("/actuator/env").header("Authorization", adminBearer())).andExpect(status().isNotFound());
-		mvc.perform(get("/actuator/beans").header("Authorization", adminBearer())).andExpect(status().isNotFound());
+	void noActuatorEndpointButHealthIsExposed() throws Exception {
+		for (String path : List.of("/actuator", "/actuator/info", "/actuator/env", "/actuator/beans")) {
+			// Anonymous callers are stopped by the security filter before routing ...
+			mvc.perform(get(path)).andExpect(status().isUnauthorized());
+			// ... and even an administrator finds nothing: the endpoints are not exposed at all.
+			mvc.perform(get(path).header("Authorization", adminBearer())).andExpect(status().isNotFound());
+		}
 	}
 
 	@Test

@@ -3,8 +3,8 @@
 Frontend types live in `frontend/src/api/types.ts`. **Change both together.**
 All endpoints are served under `/api` through the gateway. JSON uses camelCase. Timestamps are ISO-8601 UTC (`…Z`).
 
-Status: endpoints marked **(planned)** are not implemented in the backend yet.
-They are served by the dev-only demo adapter (`npm run dev:demo`) so the UI can be reviewed.
+Everything described here is implemented; what a later phase will add is marked with that phase. Which service answers which
+path: [Gateway](#gateway). How the services depend on each other: [README](../README.md#architecture).
 
 **Authentication.** Every endpoint requires `Authorization: Bearer <accessToken>` unless marked *public*
 (default-deny). Public: `POST /api/auth/login`, `/refresh`, `/logout`, and `GET /actuator/health/**`.
@@ -45,7 +45,8 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | `TOO_MANY_REQUESTS` | 429 | Too many failed sign-ins; `Retry-After` header gives seconds to wait |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` |
 | `INTERNAL_ERROR` | 500 | Unexpected error — details only in server logs, found via `requestId` |
-| `SERVICE_UNAVAILABLE` | 503 | Another TaskFlow service the request needs did not answer in time (Phase 8). The request did not complete; try again shortly |
+| `SERVICE_UNAVAILABLE` | 503 | A TaskFlow service the request needs is not available. The request did not complete; try again shortly |
+| `GATEWAY_TIMEOUT` | 504 | The service got the request but did not answer the gateway within 30 s, or dropped the connection. A change may have been saved: check before repeating it |
 
 | Status | Meaning |
 |---|---|
@@ -58,9 +59,29 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | 404 | Not found (also used where revealing existence would leak data) |
 | 409 | Conflict (e.g. duplicate email, duplicate project member) |
 | 429 | Rate limited (failed sign-ins) |
+| 503, 504 | A service is unavailable / did not answer in time |
 
-Requests without a valid token get **401 before routing**, so an anonymous request to an unknown
-path is 401, not 404.
+### Gateway
+
+The gateway on port 8080 is the only entry point. It holds no secrets and makes no access decisions: it passes
+`Authorization` and cookies on, and each service validates the token itself.
+
+| Path | Service |
+|---|---|
+| `/api/auth/**`, `/api/users/**`, `/api/directory/**` | auth-service |
+| `/api/projects/**` | project-service |
+| `/api/tasks/**`, `/api/dashboard/**`, `/api/team/**`, `/api/analytics/**`, `/api/reports/**` | task-service |
+| `/api/notifications/**` | notification-service |
+| `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | the gateway's own health |
+| anything else, including `/internal/**` | `404`, with or without a token; no service is asked |
+
+- Paths may contain only letters, digits and `- _ ~ .`: encoded characters, `;`, `//` and segments starting with a dot
+  get `400` (`BAD_REQUEST`). User input belongs in the query string or the body.
+- Each request is sent once; the gateway never repeats one.
+- `X-Request-Id` is set here and shared by every service the request reaches. `X-Forwarded-*` and `Forwarded` from the
+  client are dropped; services get the client address the gateway saw in `X-Forwarded-For`.
+- Cross-origin rules (`CORS_ALLOWED_ORIGINS`, exact origins) are applied here only. A request from another origin gets `403`.
+- Under a routed path, a request without a valid token gets `401` even if the exact path does not exist.
 
 ### Pagination
 
@@ -86,12 +107,12 @@ Response:
 
 | Endpoint | Access | Response |
 |---|---|---|
-| `GET /actuator/health` | public | `{"status":"UP"}` — no component details |
+| `GET /actuator/health` | public | `{"status":"UP","groups":["liveness","readiness"]}` — no component details |
 | `GET /actuator/health/liveness` | public | Liveness probe |
 | `GET /actuator/health/readiness` | public | Readiness probe |
 
-No other actuator endpoints are exposed. The gateway (Phase 8) and Nginx (Phase 12) must not
-publish `/actuator/**` beyond health.
+No other actuator endpoint is exposed, not even the list at `/actuator`. Through the gateway these are the gateway's own
+health, not the services'; on the production server Nginx passes on only `/api/`, so `/actuator` cannot be reached at all.
 
 ---
 
@@ -137,7 +158,7 @@ Request:
   account — same body, similar timing.
 - 400 `VALIDATION_FAILED` for a malformed email or empty password.
 - **429** after 5 failed attempts for one email, or 20 from one IP, within 15 minutes (`Retry-After`).
-  Limits are per server instance (in memory) until Redis is added.
+  Limits are per server instance (in memory).
 
 ### `POST /api/auth/refresh` · public (cookie)
 
@@ -273,7 +294,8 @@ Project object:
 
 `startDate` / `endDate` are calendar dates (`YYYY-MM-DD`, no time zone). `myRole` is null for an admin who
 is not a member. `canManage` is computed by the server; the UI uses it only to show or hide controls.
-Task progress comes from the task module: `GET /api/tasks/progress` (below).
+Task progress comes from the task service: `GET /api/tasks/progress` (below). `memberCount` and `owner.fullName` may come from a
+short-lived cache ([README](../README.md#cache)): membership changes show at once, a changed owner name within 2 minutes.
 
 ### `POST /api/projects` · ADMIN, PROJECT_MANAGER
 
@@ -333,9 +355,10 @@ Array, owner first, then managers, then members by name:
 
 204. 400 for the owner; 404 if not a member. The removed user immediately loses access to the project.
 
----
 The removed member's **unfinished** tasks in that project become unassigned (recorded in each task's
-history, with the remover as actor); their DONE tasks keep them as assignee.
+history, with the remover as actor); their DONE tasks keep them as assignee. This happens in the task service, before the
+member is removed: if it cannot be reached the answer is `503 SERVICE_UNAVAILABLE` and the member stays, so the request can
+simply be repeated.
 
 ---
 
@@ -447,7 +470,8 @@ Oldest first:
    "byStatus": { "TODO": 3, "IN_PROGRESS": 2, "IN_REVIEW": 1, "DONE": 5, "BLOCKED": 1 } }]
 ```
 
-Deleted tasks are not counted.
+Deleted tasks are not counted. The counts are cached for up to 45 s and cleared by every change to the project's tasks; which
+projects the caller can see is checked every time. Only `overdue` can lag, when a due time passes meanwhile.
 
 ---
 
@@ -458,7 +482,11 @@ Deleted tasks are not counted.
 Computed from the projects the caller can see: **ADMIN** — every live (not archived) project; everyone
 else — live projects they are a member of. Archived projects and deleted tasks are never counted.
 `tz` is the viewer's IANA time zone (default `UTC`; anything else that is not a valid zone → **400**). It
-decides "today" and the activity buckets. Caching (`dashboard:user:{userId}`, 30–60 s) arrives in Phase 9.
+decides "today" and the activity buckets.
+
+The answer is cached per user for up to 45 s and cleared by every change to a project the user sees, its members or its tasks, so
+a refresh after a change shows the new figures. `generatedAt` is when they were computed. Which projects count is checked every
+time. Within those 45 s only two things can lag: a due time that passes, and a changed or deactivated user account.
 
 ```json
 {
@@ -506,7 +534,9 @@ decides "today" and the activity buckets. Caching (`dashboard:user:{userId}`, 30
 
 ## Notifications (implemented — Phase 6) · authenticated, always the caller's own
 
-Created by the server when a task changes, **after** the change is saved. Nobody is notified about their own
+Served by notification-service. Created when a task changes, **after** the change is saved and in the background, so a new
+notification can appear a moment after the task response. If the service is down the task change still succeeds and that
+notification is lost (due-soon reminders are caught up by the next run). Nobody is notified about their own
 action, deactivated accounts are skipped, and so are users who switched that type off (see preferences).
 
 | Type | When | Who is told |
@@ -645,7 +675,9 @@ spreadsheets do not run it as a formula; cells with commas, quotes or line break
   Assignee, Reporter, Created, Due, Completed, Overdue now. Times are `yyyy-MM-dd HH:mm` in `tz`. More than
   10,000 matching tasks → **400** asking for a shorter period or a single project.
 
-## Internal endpoints (Phase 8) · service token only
+---
+
+## Internal endpoints (implemented — Phase 8) · service token only
 
 Called by the services on each other, never by the browser; the gateway does not route `/internal/**`.
 `Authorization: Bearer <service token>` — HS256, signed with `INTERNAL_TOKEN_SECRET`, `aud` `taskflow-internal`,
@@ -666,3 +698,52 @@ Request — `ids`: required, at most 500, no nulls (`400 VALIDATION_FAILED` othe
 ]
 ```
 If auth-service cannot answer, the calling service's request fails as a whole with `503 SERVICE_UNAVAILABLE` and changes nothing.
+
+### `POST /internal/notifications/task-events` · notification-service
+One task event; creates the notifications listed under [Notifications](#notifications-implemented--phase-6--authenticated-always-the-callers-own).
+Contract and client: `notification.api.TaskEventReceiver` / `HttpTaskEventReceiver`. Not idempotent, so the client repeats it only when
+the first attempt never arrived.
+
+Request — `kind` (`ASSIGNED`, `UNASSIGNED`, `STATUS_CHANGED`, `UPDATED`, `COMMENTED`), `taskId`, `taskTitle`, `actorUserId` and
+`reporterUserId` are required (`400` otherwise); the others depend on the kind and may be null:
+```json
+{
+  "kind": "STATUS_CHANGED", "taskId": 12, "taskTitle": "Fix login", "actorUserId": 4,
+  "assigneeUserId": 4, "previousAssigneeUserId": null, "reporterUserId": 2,
+  "oldValue": "TODO", "newValue": "IN_PROGRESS", "changes": []
+}
+```
+`204`. `503` when auth-service cannot be asked who to notify; then nothing is created.
+
+### `GET /internal/tasks/due?from=…&to=…` · task-service
+Assigned, unfinished tasks in live projects with `from ≤ dueAt < to`, soonest first, for due-soon reminders. Contract and
+client: `task.api.DueTaskQuery` / `HttpDueTaskQuery`. `from`/`to`: ISO-8601 instants, at most 7 days apart (`400` otherwise).
+```json
+[ { "taskId": 12, "title": "Fix login", "assigneeUserId": 4, "dueAt": "2026-12-30T09:00:00Z" } ]
+```
+
+### `POST /internal/tasks/unassign` · task-service
+Before a member is removed from a project: their unfinished tasks there become unassigned, recorded in each task's history with
+`removedByUserId` as actor. Repeating it changes nothing more. Contract and client: `task.api.TaskAssignments` / `HttpTaskAssignments`.
+```json
+{ "projectId": 7, "userId": 4, "removedByUserId": 2 }
+```
+`204`; `400` if an ID is missing or not positive.
+
+### `/internal/projects/**` · project-service
+Project access checks and lookups. Contract and client: `project.api.ProjectDirectory` / `HttpProjectDirectory`. They change
+nothing (POST only where an ID list is sent). `userId` and `role` are the signed-in user's, passed on by the calling service from
+the validated access token. ID lists are `{ "projectIds": [7, 9] }`, at most 500 (the client splits longer ones); unknown projects
+are left out of every list.
+
+| Endpoint | Answer |
+|---|---|
+| `GET /{projectId}/access?manage=false&userId=4&role=EMPLOYEE` | `{ "id": 7, "name": "Website", "archived": false, "canManage": false }`. `404` if the user may not see it; with `manage=true` also `403` (not a manager) and `409` (archived) |
+| `GET /visible-ids?userId=4&role=EMPLOYEE` | IDs of the live projects the user may see (all of them for ADMIN) |
+| `GET /visible?userId=4&role=EMPLOYEE` | The same projects as `{ "id", "name", "status", "startDate", "endDate" }` |
+| `POST /viewable?userId=4&role=EMPLOYEE` | Those among the given projects the user may see, archived ones included, in the form of `/access` |
+| `GET /{projectId}/members/{userId}` | `true` or `false` |
+| `POST /live-ids` | Those among the given projects that are not archived (no access check; for reminders) |
+| `POST /memberships` | `[ { "projectId": 7, "userId": 4, "projectRole": "MEMBER" } ]` |
+
+While project-service is down, task, dashboard, team, analytics and report requests answer `503`: access is never assumed.

@@ -12,9 +12,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.taskflow.common.error.ErrorResponseWriter;
 
@@ -24,6 +21,7 @@ import com.taskflow.common.error.ErrorResponseWriter;
  * and every other request needs a valid access token.
  * CSRF protection is off because no endpoint authenticates with a cookie except the refresh
  * cookie, which is SameSite=Strict and scoped to /api/auth.
+ * Cross-origin rules are the gateway's job; a service adds no CORS headers.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
@@ -35,8 +33,7 @@ public class SecurityConfig {
 			ObjectProvider<SecurityRules> moduleRules) throws Exception {
 		http
 				.csrf(csrf -> csrf.disable())
-				.cors(cors -> {
-				})
+				.cors(cors -> cors.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.httpBasic(basic -> basic.disable())
 				.formLogin(form -> form.disable())
@@ -69,24 +66,5 @@ public class SecurityConfig {
 		JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
 		converter.setJwtGrantedAuthoritiesConverter(authorities);
 		return converter;
-	}
-
-	/** Exact origins only (never "*" with credentials). Empty list = same-origin only, no CORS headers. */
-	@Bean
-	CorsConfigurationSource corsConfigurationSource(SecurityProperties properties) {
-		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-		var origins = properties.corsAllowedOrigins().stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
-		if (!origins.isEmpty()) {
-			CorsConfiguration config = new CorsConfiguration();
-			config.setAllowedOrigins(origins);
-			config.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-			config.setAllowedHeaders(java.util.List.of("Authorization", "Content-Type", "X-Request-Id"));
-			// Content-Disposition carries the file name of report downloads.
-			config.setExposedHeaders(java.util.List.of("X-Request-Id", "Retry-After", "Location", "Content-Disposition"));
-			config.setAllowCredentials(true);
-			config.setMaxAge(3600L);
-			source.registerCorsConfiguration("/api/**", config);
-		}
-		return source;
 	}
 }

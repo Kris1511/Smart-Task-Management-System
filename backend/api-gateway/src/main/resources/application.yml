@@ -1,0 +1,29 @@
+# API gateway, every profile. Web settings shared with the services: taskflow-web-defaults.yml in taskflow-common.
+# Profiles: dev (services on localhost), prod (all values from the environment).
+
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: classpath:taskflow-web-defaults.yml
+  web:
+    resources:
+      add-mappings: false          # serves no files
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          websocket:
+            enabled: false
+
+server:
+  port: ${GATEWAY_PORT:8080}
+
+taskflow:
+  gateway:
+    services:
+      auth: ${AUTH_SERVICE_URL:http://localhost:8081}
+      project: ${PROJECT_SERVICE_URL:http://localhost:8082}
+      task: ${TASK_SERVICE_URL:http://localhost:8083}
+      notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:}

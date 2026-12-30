@@ -1,0 +1,60 @@
+# Every change on main: all checks, then the images that were tested go to the GitHub container registry with a version
+# of their own, r<run number>-<commit>. Nothing is deployed; that is deploy.yml, started by hand.
+# Started by hand, it makes a new version of the same code with the newest security updates of the base images.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Choose the version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: echo "version=r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    name: Publish the images
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      REGISTRY_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+      - name: Push the tested images
+        run: |
+          set -euo pipefail
+          docker load --quiet --input images.tar.gz
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
+          target="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for image in web api-gateway auth-service project-service task-service notification-service; do
+            # A version never changes: when a run is repeated, what is already published stays.
+            if docker manifest inspect "$target/$image:$VERSION" > /dev/null 2>&1; then echo "$image:$VERSION is already published"; continue; fi
+            docker tag "taskflow/$image:$VERSION" "$target/$image:$VERSION"
+            docker push --quiet "$target/$image:$VERSION"
+          done
+          docker logout ghcr.io
+          echo "Published version \`$VERSION\`. To deploy it: Actions > Deploy > Run workflow, with this version." >> "$GITHUB_STEP_SUMMARY"

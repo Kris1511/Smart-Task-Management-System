@@ -132,6 +132,38 @@ describe('automatic session refresh', () => {
     expect(handlers.onExpired).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['the sign-in service is down', 503, 'SERVICE_UNAVAILABLE'],
+    ['the sign-in service does not answer in time', 504, 'GATEWAY_TIMEOUT'],
+    ['too many requests were made', 429, 'TOO_MANY_REQUESTS'],
+  ])('keeps the session when it cannot be renewed because %s', async (_reason, status, code) => {
+    let renewable = false
+    useServer((cfg) => {
+      if (cfg.url === '/auth/refresh') return renewable ? session('fresh-token') : { status, data: { error: code, message: 'Try again shortly.' } }
+      const auth = AxiosHeaders.from(cfg.headers).get('Authorization')
+      return auth === 'Bearer fresh-token' ? { status: 200, data: 'ok' } : unauthorized
+    })
+
+    // The user sees why it failed, not "Authentication is required".
+    await expect(apiClient.get('/projects')).rejects.toMatchObject({ status, code, message: 'Try again shortly.' })
+    expect(handlers.onExpired).not.toHaveBeenCalled()
+
+    renewable = true
+    await expect(apiClient.get('/projects')).resolves.toMatchObject({ data: 'ok' })
+    expect(handlers.onExpired).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session when the refresh cannot reach the server', async () => {
+    useServer((cfg) => {
+      if (cfg.url === '/auth/refresh') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, cfg)
+      return unauthorized
+    })
+
+    await expect(apiClient.get('/projects')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' })
+
+    expect(handlers.onExpired).not.toHaveBeenCalled()
+  })
+
   it('ends the session when even the retried request is unauthorized', async () => {
     useServer((cfg) => (cfg.url === '/auth/refresh' ? session('fresh-token') : unauthorized))
 

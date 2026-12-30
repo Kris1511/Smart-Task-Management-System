@@ -1,0 +1,5 @@
+**/target
+**/*.log
+**/.run
+# Build output of the former single application
+taskflow-app

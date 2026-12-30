@@ -16,7 +16,7 @@ import com.taskflow.common.error.Exceptions.TooManyRequestsException;
 /**
  * Limits failed sign-ins per email and per client IP within a sliding window (SRS §9).
  * In-memory and per instance: good for the single-node MVP; move to Redis when the
- * auth service runs on several nodes (Phase 8/9).
+ * auth service runs on several nodes.
  */
 @Component
 public class LoginRateLimiter {

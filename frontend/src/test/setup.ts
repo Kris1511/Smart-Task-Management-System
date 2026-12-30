@@ -15,10 +15,18 @@ vi.mock('../api/notifications', () => ({
   updateNotificationPreferences: vi.fn(),
 }))
 
-// findBy*/waitFor wait up to 1 s by default. Navigating to a new page renders the whole app shell,
-// which on a saturated 4-core machine (four test workers) can take longer. Assertions are unchanged —
-// this is only how long a test waits for the expected element to appear.
-configure({ asyncUtilTimeout: 5_000 })
+// findBy*/waitFor wait up to 1 s by default. The first page of a test file is also loaded for the first time, which on a
+// very busy machine took more than 5 s once. Assertions are unchanged — this is only how long a test waits for the
+// expected element before it gives up.
+configure({ asyncUtilTimeout: 15_000 })
+
+// The app shows dates in the language of the user's computer. The tests check exact texts such as "18 December", so they
+// use one language everywhere; otherwise they would depend on the computer they run on (a CI runner says "December 18").
+const RealDateTimeFormat = Intl.DateTimeFormat
+Intl.DateTimeFormat = new Proxy(RealDateTimeFormat, {
+  construct: (target, [locales, options]) => new target(locales ?? 'en-IN', options),
+  apply: (target, _this, [locales, options]) => target(locales ?? 'en-IN', options),
+})
 
 // jsdom does not implement <dialog> modal methods.
 if (typeof HTMLDialogElement !== 'undefined') {

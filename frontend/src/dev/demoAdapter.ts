@@ -1,7 +1,7 @@
 /**
  * DEMO MODE ONLY. Replaces the HTTP transport with in-browser sample responses so the
  * UI can be reviewed without the backend. Loaded only by `npm run dev:demo`
- * (see main.tsx) and excluded from production builds. Delete in Phase 6.
+ * (see main.tsx) and excluded from production builds. The real APIs exist now, so it can go once approved.
  *
  * State (users, the signed-in session) lives in memory: a reload signs you out.
  */

@@ -1,0 +1,20 @@
+# Local development: MySQL from infrastructure/docker-compose.yml, database taskflow_task
+# (created by infrastructure/scripts/provision-service-databases.ps1).
+# Values come from the repository-root .env (git-ignored), read when started from backend/task-service.
+
+spring:
+  config:
+    import: optional:file:../../.env[.properties]
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3307}/taskflow_task?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: taskflow_task_app
+    password: ${TASK_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+
+server:
+  address: 127.0.0.1               # other machines go through the gateway
+
+logging:
+  level:
+    com.taskflow: DEBUG

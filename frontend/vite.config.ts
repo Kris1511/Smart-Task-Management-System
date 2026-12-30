@@ -13,18 +13,21 @@ export default defineConfig({
       // During development the React app calls /api/* on its own origin;
       // Vite forwards those requests to the backend / API Gateway.
       '/api': {
-        target: 'http://localhost:8080',
+        // `vite preview` uses the same rule; the end-to-end tests point it at their own gateway.
+        target: process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
         changeOrigin: true,
       },
     },
   },
   test: {
+    include: ['src/**/*.test.{ts,tsx}'], // e2e/ holds the browser tests, which Playwright runs
     environment: 'jsdom',
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     // Route tests render the whole app shell in jsdom; on a busy 4-core machine (or a shared CI
     // runner) that can exceed the 5 s default. Assertions are unchanged — only the time budget.
-    testTimeout: 15_000,
+    // Longer than one wait for an element (src/test/setup.ts), so that a failure says which element was missing.
+    testTimeout: 60_000,
   },
 })

@@ -119,8 +119,8 @@ class InternalTokenServiceTest {
 	@Test
 	void startupFailsWhenInternalSecretEqualsTheUserTokenSecretOrIsWeak() {
 		InternalSecurityConfig config = new InternalSecurityConfig();
-		SecurityProperties security = new SecurityProperties(new SecurityProperties.Jwt(internalSecret, "taskflow", "taskflow-api"),
-				List.of());
+		SecurityProperties security = new SecurityProperties(
+				new SecurityProperties.Jwt(internalSecret, "taskflow", "taskflow-api"));
 		MockEnvironment environment = new MockEnvironment().withProperty("spring.application.name", "task-service");
 
 		assertThatThrownBy(() -> config.internalTokenService(properties(internalSecret), security, environment,

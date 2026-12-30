@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { refreshSession } from '../../api/auth'
 import { ApiError } from '../../api/client'
@@ -38,6 +39,20 @@ describe('session restore on page load', () => {
     expect(router.state.location.state).toEqual({ from: '/projects' })
     // A missing session on load is normal: no error message is shown.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('offers to try again, instead of the login page, when the server cannot answer', async () => {
+    vi.mocked(refreshSession)
+      .mockRejectedValueOnce(new ApiError(503, 'SERVICE_UNAVAILABLE', 'The service is temporarily unavailable.'))
+      .mockResolvedValueOnce({ accessToken: 'new-token', tokenType: 'Bearer', expiresIn: 900, user: TEST_USERS.EMPLOYEE })
+
+    const { router } = renderApp('/help', 'restoring')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't restore your session.*temporarily unavailable/i)
+    expect(router.state.location.pathname).toBe('/help')
+
+    await userEvent.click(screen.getByRole('button', { name: /try again/i }))
+    expect(await screen.findByRole('heading', { level: 1, name: /help & support/i })).toBeInTheDocument()
   })
 
   it('does not try to restore when the user opens the login page while signed out', async () => {

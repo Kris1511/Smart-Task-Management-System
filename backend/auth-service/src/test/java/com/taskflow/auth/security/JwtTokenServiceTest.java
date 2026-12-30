@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
-import java.util.List;
 
 import javax.crypto.SecretKey;
 
@@ -59,7 +58,7 @@ class JwtTokenServiceTest {
 	}
 
 	private JwtTokenService service(Clock clock) {
-		SecurityProperties properties = new SecurityProperties(SETTINGS, List.of());
+		SecurityProperties properties = new SecurityProperties(SETTINGS);
 		AuthSecurityProperties authProperties = new AuthSecurityProperties(
 				new AuthSecurityProperties.AccessToken(Duration.ofMinutes(15)),
 				new AuthSecurityProperties.Refresh(Duration.ofDays(7), "c", "/api/auth", true, Duration.ofSeconds(30)),

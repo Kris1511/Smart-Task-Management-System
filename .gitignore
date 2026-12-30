@@ -20,6 +20,7 @@ Thumbs.db
 node_modules/
 dist/
 coverage/
+test-results/
 *.local
 npm-debug.log*
 
@@ -28,6 +29,7 @@ target/
 !.mvn/wrapper/maven-wrapper.jar
 *.log
 hs_err_pid*
+.run/
 
 # --- Local tooling ---
 .claude/settings.local.json

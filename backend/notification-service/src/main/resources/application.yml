@@ -1,0 +1,23 @@
+# Notification service, every profile. Settings shared by all services: taskflow-defaults.yml in taskflow-common.
+# Profiles: dev (local Docker MySQL), prod (all values from the environment).
+# Tests run with no profile and get their database from Testcontainers.
+
+spring:
+  application:
+    name: notification-service
+  config:
+    import: classpath:taskflow-defaults.yml
+
+server:
+  port: ${NOTIFICATION_SERVICE_PORT:8084}
+
+taskflow:
+  internal:
+    services:
+      auth: ${AUTH_SERVICE_URL:http://localhost:8081}
+      task: ${TASK_SERVICE_URL:http://localhost:8083}
+  notifications:
+    due-soon:
+      enabled: true
+      initial-delay: 1m
+      interval: 15m
