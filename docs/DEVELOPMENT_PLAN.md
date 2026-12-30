@@ -9,7 +9,27 @@ Phase 0 + Phase 1 approved to start.
 
 **Phase status:** 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ (2026-12-17) · 4 ✅ (2026-12-18) · 5 ✅ (2026-12-18) · 6 ✅ (2026-12-18) · 7 ✅ (2026-12-18) · 8 ✅ (2026-12-29) · 9 ✅ (2026-12-29) · 10 🔶 (Docker done 2026-12-29, Ngrok test open) · 11 🔶 (written and rehearsed 2026-12-30, first run on GitHub open) · 12 🔶 (written and rehearsed 2026-12-30, real server open).
 
+**After these phases:** 25 advanced features in seven further phases, A1 to A7, planned and tracked in
+[ADVANCED_FEATURES_PLAN.md](ADVANCED_FEATURES_PLAN.md).
+
 The notes below were written per phase, newest first; where a later phase changed something, the older note says so.
+
+Design refresh (2026-12-30) — at the user's request the whole web app, sign-in page included, follows a new reference picture:
+black, white and grey, rounded panels on a plain light grey. The picture's wavy, glass-like background was built first and then
+removed at the user's request. It replaces the blue design of CLAUDE.md §7. Only looks changed: no text, route, API call or
+permission.
+
+- One place for colours: the tokens in `frontend/src/index.css`. A `Card` has a `tone`: `white` or `dark`. A dark card
+  re-defines the colour names, so its content needs no styles of its own. Do not put `StatusBadge` or `PriorityBadge` on a dark
+  card: their dots are dark greys.
+- Colour is kept for meaning: red for errors, overdue and blocked, amber for high load and on hold, green for done.
+- Charts use shades of grey in the order of the data (`frontend/src/config/chartColors.ts`). The lightest shades are weak on white,
+  so the names and values next to every chart must stay.
+- Animation is CSS only, no new package: panels rise in, charts draw themselves. A device set to "reduce
+  motion" gets none of it.
+- Nothing moves forever, except the loading circle. The first version had a slowly drifting background. That cost 10 % of a processor
+  core per open window, and on the 12 GB laptop it slowed the services so much that the end-to-end tests failed. For the same reason
+  there is no `backdrop-filter`.
 
 Phase 12 exit criteria — "application is deployed, smoke-tested and recoverable". Rehearsed on a simulated server: an empty Ubuntu
 24.04 with its own systemd, firewall and Docker, reached from other machines by its name, and a test certificate authority.
@@ -232,8 +252,7 @@ Phase 7 notes:
   on) and a device-only "week starts on" choice for the calendar (localStorage, not sent to the server).
 - Calendar: month/week/day views over `GET /api/tasks` with `dueFrom`/`dueTo` (one page of 100; a notice says
   when there are more).
-- Trend chart colours are categorical slots 7 and 6 (violet, green), so they never repeat a task-status colour
-  on the same page; validated with the data-viz palette validator. Every chart has a text or table twin.
+- Every chart has a text or table twin. (The chart colours of this phase were replaced; see "Design refresh".)
 - Analytics, Team and Reports are code-split; their queries sit under the dashboard query key, so task and
   project writes refresh them. Main bundle 476 kB (Recharts loads only with chart pages).
 - Fixed on the way: Team paging computed the offset in `int`, so a huge `page` returned 500 (now `long`).

@@ -14,6 +14,8 @@ spring:
       password: ${REDIS_PASSWORD}
 
 taskflow:
+  files:
+    directory: ${FILES_DIR}/${spring.application.name}
   internal:
     services:
       auth: ${AUTH_SERVICE_URL}

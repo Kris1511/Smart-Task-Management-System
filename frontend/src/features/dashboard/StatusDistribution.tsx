@@ -3,8 +3,8 @@ import { TASK_STATUSES, type StatusCount, type TaskStatus } from '../../api/type
 import { STATUS_COLORS } from '../../config/chartColors'
 import { percentOf, STATUS_LABELS } from '../../utils/format'
 
-/** Near-black label on the yellow slot, white elsewhere (validated palette rule). */
-const LABEL_INK: Partial<Record<TaskStatus, string>> = { DONE: '#0b0b0b' }
+/** Near-black label on the lightest shade, white elsewhere. */
+const LABEL_INK: Partial<Record<TaskStatus, string>> = { TODO: '#0b0b0b' }
 /** Below this share a block is too narrow for its printed percentage. */
 const MIN_LABEL_SHARE = 8
 
@@ -25,7 +25,7 @@ export function StatusDistribution({ distribution, overdueTasks }: { distributio
 
   return (
     <div>
-      <div role="img" aria-label={`Task status distribution of ${total} tasks: ${summary}`} className="flex h-7 gap-0.5">
+      <div role="img" aria-label={`Task status distribution of ${total} tasks: ${summary}`} className="chart-wipe flex h-9 gap-0.5">
         {rows
           .filter((r) => r.count > 0)
           .map((r) => {
@@ -34,7 +34,7 @@ export function StatusDistribution({ distribution, overdueTasks }: { distributio
               <div
                 key={r.status}
                 title={`${STATUS_LABELS[r.status]}: ${r.count} tasks (${share}%)`}
-                className="flex min-w-1 items-center rounded px-2 text-xs font-semibold"
+                className="flex min-w-1 items-center rounded-md px-2.5 text-xs font-semibold"
                 style={{
                   flexGrow: r.count,
                   flexBasis: 0,

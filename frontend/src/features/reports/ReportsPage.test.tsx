@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
 import { listProjects } from '../../api/projects'
 import { downloadReport, fetchProjectReport } from '../../api/reports'
-import type { ProjectReport } from '../../api/types'
+import { fetchTimeReport } from '../../api/timeTracking'
+import type { ProjectReport, TimeReport } from '../../api/types'
 import { testProject, testProjectRow } from '../../test/fixtures'
 import { renderApp } from '../../test/renderApp'
 import { saveFile } from '../../utils/saveFile'
@@ -24,12 +25,31 @@ const report: ProjectReport = {
   projects: [testProjectRow(1, { name: 'Website relaunch' }), testProjectRow(2, { name: 'Billing', total: 0, done: 0, open: 0, overdue: 0, progress: null })],
 }
 
+const timeReport: TimeReport = {
+  generatedAt: '2026-12-18T10:00:00Z',
+  timeZone: 'Asia/Kolkata',
+  from: '2026-11-19',
+  to: '2026-12-18',
+  trackedSeconds: 12_600,
+  projects: [{ id: 1, name: 'Website relaunch', trackedSeconds: 12_600, people: 2 }],
+  people: [
+    { userId: 3, fullName: 'Nila Employee', trackedSeconds: 9000, tasks: 2 },
+    { userId: 2, fullName: 'Test Manager', trackedSeconds: 3600, tasks: 1 },
+  ],
+  tasks: [
+    { id: 7, title: 'Build login page', projectId: 1, projectName: 'Website relaunch', trackedSeconds: 7200, estimatedMinutes: 120, totalSeconds: 9000 },
+    { id: 8, title: 'Write docs', projectId: 1, projectName: 'Website relaunch', trackedSeconds: 3600, estimatedMinutes: 90, totalSeconds: 3600 },
+    { id: 9, title: 'Fix typo', projectId: 1, projectName: 'Website relaunch', trackedSeconds: 1800, estimatedMinutes: null, totalSeconds: 1800 },
+  ],
+}
+
 const QUERY = { from: '2026-11-19', to: '2026-12-18', tz: 'Asia/Kolkata', projectId: undefined }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 18, 10, 0) })
   vi.mocked(fetchProjectReport).mockReset()
   vi.mocked(downloadReport).mockReset()
+  vi.mocked(fetchTimeReport).mockReset().mockResolvedValue(timeReport)
   vi.mocked(saveFile).mockReset()
   vi.mocked(listProjects).mockResolvedValue({ content: [testProject(1, { name: 'Website relaunch' })], page: 0, size: 100, totalElements: 1, totalPages: 1 })
 })
@@ -71,6 +91,35 @@ describe('ReportsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('More than 10000 tasks match.')
     expect(saveFile).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Download task list (CSV)' })).toBeEnabled()
+  })
+
+  it('shows recorded time by project, person and task, compared with the estimates', async () => {
+    vi.mocked(fetchProjectReport).mockResolvedValue(report)
+    renderApp('/reports', 'PROJECT_MANAGER')
+
+    const card = await screen.findByRole('region', { name: 'Recorded time' })
+    const tasks = await within(card).findByRole('table', { name: 'Time by task' })
+    expect(fetchTimeReport).toHaveBeenCalledWith(QUERY)
+    expect(card).toHaveTextContent('3 h 30 min in the period')
+    expect(within(card).getByRole('table', { name: 'Time by project' })).toHaveTextContent('Website relaunch23 h 30 min')
+    expect(within(card).getByRole('table', { name: 'Time by person' })).toHaveTextContent('Nila Employee22 h 30 min')
+    // Against the estimate counts all time, not only the period's.
+    expect(within(tasks).getByRole('row', { name: /build login page/i })).toHaveTextContent('2 h2 h 30 min2 h30 min over')
+    expect(within(tasks).getByRole('row', { name: /write docs/i })).toHaveTextContent('30 min left')
+    expect(within(tasks).getByRole('row', { name: /fix typo/i })).toHaveTextContent('None–')
+  })
+
+  it('says when nobody recorded time, and shows the rest of the report if the time cannot be loaded', async () => {
+    vi.mocked(fetchProjectReport).mockResolvedValue(report)
+    vi.mocked(fetchTimeReport)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'The server encountered an error.'))
+      .mockResolvedValueOnce({ ...timeReport, trackedSeconds: 0, projects: [], people: [], tasks: [] })
+    renderApp('/reports', 'ADMIN')
+
+    expect(await screen.findByText("We couldn't load the recorded time")).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Project summary' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('No time recorded in this period')).toBeInTheDocument()
   })
 
   it('is not available to employees', async () => {

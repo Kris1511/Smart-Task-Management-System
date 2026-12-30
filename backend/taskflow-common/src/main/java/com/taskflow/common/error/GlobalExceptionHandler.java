@@ -8,7 +8,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -25,6 +25,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.taskflow.common.error.ApiErrorResponse.FieldErrorDetail;
@@ -132,6 +135,18 @@ public class GlobalExceptionHandler {
 		return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "Content type is not supported. Use application/json.", request, List.of());
 	}
 
+	/** Uploads: the limit is taskflow-files-defaults.yml. */
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	ResponseEntity<ApiErrorResponse> handleTooLarge(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+		return build(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "The file is too large.", request, List.of());
+	}
+
+	@ExceptionHandler({ MultipartException.class, MissingServletRequestPartException.class })
+	ResponseEntity<ApiErrorResponse> handleMultipart(Exception ex, HttpServletRequest request) {
+		return build(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "The upload is not complete. A part named 'file' is required.",
+				request, List.of());
+	}
+
 	/** Unique/foreign-key/check constraint violations. Constraint names are not exposed. */
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	ResponseEntity<ApiErrorResponse> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
@@ -139,8 +154,9 @@ public class GlobalExceptionHandler {
 		return build(HttpStatus.CONFLICT, "CONFLICT", "This change conflicts with existing data.", request, List.of());
 	}
 
-	@ExceptionHandler(OptimisticLockingFailureException.class)
-	ResponseEntity<ApiErrorResponse> handleOptimisticLock(OptimisticLockingFailureException ex, HttpServletRequest request) {
+	/** Somebody else saved first, or holds a lock on the same rows for too long. Nothing was saved. */
+	@ExceptionHandler(ConcurrencyFailureException.class)
+	ResponseEntity<ApiErrorResponse> handleConcurrentChange(ConcurrencyFailureException ex, HttpServletRequest request) {
 		return build(HttpStatus.CONFLICT, "CONFLICT", "This item was changed by someone else. Reload and try again.", request, List.of());
 	}
 

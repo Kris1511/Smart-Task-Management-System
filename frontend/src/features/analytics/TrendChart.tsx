@@ -13,9 +13,9 @@ const SERIES: { key: SeriesKey; name: string }[] = [
   { key: 'completed', name: 'Completed' },
 ]
 
-const INK = '#191c24'
-const INK_MUTED = '#5f6676'
-const GRID = '#e6e9f0'
+const INK = '#1c1c1e'
+const INK_MUTED = '#4c4c50'
+const GRID = '#e2e2e3'
 const SURFACE = '#ffffff'
 
 function shortDate(isoDate: string): string {
@@ -31,7 +31,7 @@ function pointLabel(point: TrendPoint): string {
 function TrendTooltip({ active, point }: { active?: boolean; point?: TrendPoint }) {
   if (!active || !point) return null
   return (
-    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-sm">
+    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
       <p className="mb-1 font-medium text-ink">{pointLabel(point)}</p>
       {SERIES.map((s) => (
         <p key={s.key} className="flex items-center gap-2 text-ink-muted">
@@ -115,7 +115,7 @@ export function TrendChart({ data }: { data: Pick<AnalyticsSummary, 'trend' | 'g
           <DataTable caption={summary} columns={tableColumns} rows={trend} rowKey={(p) => p.start} />
         </div>
       ) : (
-        <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 640, height: 260 }}>
+        <ResponsiveContainer className="chart-wipe" width="100%" height={260} initialDimension={{ width: 640, height: 260 }}>
           <LineChart data={trend} margin={{ top: 16, right: 104, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID} />
             <XAxis

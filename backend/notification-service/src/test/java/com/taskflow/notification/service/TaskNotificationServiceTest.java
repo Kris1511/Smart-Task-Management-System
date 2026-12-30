@@ -9,10 +9,10 @@ import org.junit.jupiter.api.Test;
 class TaskNotificationServiceTest {
 
 	@Test
-	void statusLabelsAreReadable() {
-		assertThat(TaskNotificationService.statusLabel("TODO")).isEqualTo("To do");
-		assertThat(TaskNotificationService.statusLabel("IN_REVIEW")).isEqualTo("In review");
-		assertThat(TaskNotificationService.statusLabel(null)).isEqualTo("unknown");
+	void labelsAreReadable() {
+		assertThat(TaskNotificationService.label("TODO")).isEqualTo("To do");
+		assertThat(TaskNotificationService.label("IN_REVIEW")).isEqualTo("In review");
+		assertThat(TaskNotificationService.label(null)).isEqualTo("unknown");
 	}
 
 	@Test

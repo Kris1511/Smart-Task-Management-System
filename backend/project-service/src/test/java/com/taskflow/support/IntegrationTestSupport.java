@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.jayway.jsonpath.JsonPath;
@@ -18,6 +19,7 @@ import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
 import com.taskflow.testsupport.FakeAuthConfiguration;
 import com.taskflow.testsupport.FakeUserDirectory;
+import com.taskflow.testsupport.RecordingProjectEventReceiver;
 import com.taskflow.testsupport.RedisTestConfiguration;
 import com.taskflow.testsupport.TestAccessTokens;
 import com.taskflow.testsupport.TestUser;
@@ -30,7 +32,7 @@ import com.taskflow.testsupport.TestcontainersConfiguration;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, RedisTestConfiguration.class, FakeAuthConfiguration.class,
-		FakeTaskAssignments.class })
+		FakeTaskAssignments.class, RecordingProjectEventReceiver.class })
 public abstract class IntegrationTestSupport {
 
 	@Autowired
@@ -41,6 +43,9 @@ public abstract class IntegrationTestSupport {
 
 	@Autowired
 	protected FakeTaskAssignments taskService;
+
+	@Autowired
+	protected RecordingProjectEventReceiver notificationService;
 
 	@Autowired
 	protected JdbcTemplate jdbc;
@@ -56,7 +61,7 @@ public abstract class IntegrationTestSupport {
 		return directory.add(role, active);
 	}
 
-	protected MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request) {
+	protected <B extends AbstractMockHttpServletRequestBuilder<B>> B as(TestUser user, B request) {
 		return request.header(HttpHeaders.AUTHORIZATION, TestAccessTokens.bearer(security, user.getId(), user.getRole()));
 	}
 

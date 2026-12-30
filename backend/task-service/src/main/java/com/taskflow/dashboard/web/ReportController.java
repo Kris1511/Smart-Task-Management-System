@@ -17,8 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.dashboard.dto.ReportDtos.CsvFile;
 import com.taskflow.dashboard.dto.ReportDtos.ProjectReport;
+import com.taskflow.dashboard.dto.ReportDtos.TimeReport;
 import com.taskflow.dashboard.service.DashboardService;
 import com.taskflow.dashboard.service.ReportService;
+import com.taskflow.dashboard.service.TimeReportService;
 
 /**
  * /api/reports — ADMIN and PROJECT_MANAGER only. Guarded by the URL rule in ReportSecurityConfig, by
@@ -32,9 +34,22 @@ public class ReportController {
 	private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
 
 	private final ReportService reports;
+	private final TimeReportService timeReports;
 
-	public ReportController(ReportService reports) {
+	public ReportController(ReportService reports, TimeReportService timeReports) {
 		this.reports = reports;
+		this.timeReports = timeReports;
+	}
+
+	/** Recorded time in the projects the caller manages. */
+	@GetMapping("/time")
+	public TimeReport time(
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam(required = false) String tz,
+			@RequestParam(required = false) Long projectId,
+			CurrentUser actor) {
+		return timeReports.report(actor, from, to, DashboardService.parseZone(tz), projectId);
 	}
 
 	@GetMapping("/projects")

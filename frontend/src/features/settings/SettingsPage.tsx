@@ -16,9 +16,15 @@ const NOTIFICATION_TEXT: Record<NotificationType, { label: string; description: 
   TASK_ASSIGNED: { label: 'Assigned to a task', description: 'Someone gives you a task.' },
   TASK_UNASSIGNED: { label: 'Removed from a task', description: 'A task you had is given to someone else or unassigned.' },
   TASK_STATUS_CHANGED: { label: 'Status changes', description: 'A task you are assigned to or reported moves to another status.' },
-  TASK_UPDATED: { label: 'Task edits', description: 'The details, priority or due date of your task change.' },
+  TASK_PRIORITY_CHANGED: { label: 'Priority changes', description: 'A task you are assigned to becomes more or less urgent.' },
+  TASK_UPDATED: { label: 'Task edits', description: 'The details, due date or estimate of your task change.' },
   TASK_COMMENTED: { label: 'Comments', description: 'Someone comments on a task you are assigned to or reported.' },
+  TASK_MENTIONED: { label: 'Mentions', description: 'Someone writes @ and your name in a comment.' },
   TASK_DUE_SOON: { label: 'Due soon', description: 'A task assigned to you is due within 24 hours.' },
+  TASK_OVERDUE: { label: 'Overdue', description: 'A task assigned to you has passed its due date.' },
+  PROJECT_MEMBER_ADDED: { label: 'Added to a project', description: 'You become a member of a project.' },
+  PROJECT_MEMBER_REMOVED: { label: 'Removed from a project', description: 'You are no longer a member of a project.' },
+  PROJECT_ROLE_CHANGED: { label: 'New project role', description: 'You become a manager or an ordinary member of a project.' },
 }
 
 function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode }) {

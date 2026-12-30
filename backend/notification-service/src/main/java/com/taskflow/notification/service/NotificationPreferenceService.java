@@ -45,7 +45,7 @@ public class NotificationPreferenceService {
 	public List<Preference> update(List<PreferenceChange> changes, CurrentUser actor) {
 		for (PreferenceChange change : changes) {
 			if (!change.type().isOptional() && !change.enabled()) {
-				throw new BadRequestException("Assignment notifications cannot be switched off.");
+				throw new BadRequestException("Notifications about assignments and project membership cannot be switched off.");
 			}
 		}
 		Instant now = Instant.now(clock);

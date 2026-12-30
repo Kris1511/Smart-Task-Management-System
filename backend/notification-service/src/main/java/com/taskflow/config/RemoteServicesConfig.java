@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Configuration;
 import com.taskflow.auth.api.HttpUserDirectory;
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.common.internal.ServiceClients;
+import com.taskflow.project.api.HttpProjectDirectory;
+import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.task.api.DueTaskQuery;
 import com.taskflow.task.api.HttpDueTaskQuery;
 
@@ -21,5 +23,10 @@ public class RemoteServicesConfig {
 	@Bean
 	DueTaskQuery dueTaskQuery(ServiceClients clients) {
 		return new HttpDueTaskQuery(clients.forService("task"));
+	}
+
+	@Bean
+	ProjectDirectory projectDirectory(ServiceClients clients) {
+		return new HttpProjectDirectory(clients.forService("project"));
 	}
 }

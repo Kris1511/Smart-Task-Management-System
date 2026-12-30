@@ -26,13 +26,17 @@ public final class ProjectDtos {
 			LocalDate endDate) {
 	}
 
-	/** Full replacement of the editable fields; a null date or description clears it. */
+	/**
+	 * Full replacement of the editable fields; a null date or description clears it. {@code version}: the one the caller
+	 * read. If the project has changed since, the answer is 409. Without it nothing is compared.
+	 */
 	public record UpdateProjectRequest(
 			@NotBlank @Size(max = 120) String name,
 			@Size(max = 2000) String description,
 			@NotNull ProjectStatus status,
 			LocalDate startDate,
-			LocalDate endDate) {
+			LocalDate endDate,
+			Long version) {
 	}
 
 	public record PersonRef(long id, String fullName) {
@@ -56,7 +60,8 @@ public final class ProjectDtos {
 			boolean archived,
 			Instant archivedAt,
 			Instant createdAt,
-			Instant updatedAt) {
+			Instant updatedAt,
+			long version) {
 	}
 
 	/** {@code projectRole} defaults to MEMBER; OWNER cannot be assigned. */

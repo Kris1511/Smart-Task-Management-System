@@ -6,7 +6,10 @@ import org.springframework.context.annotation.Configuration;
 import com.taskflow.auth.api.HttpUserDirectory;
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.common.internal.ServiceClients;
+import com.taskflow.notification.api.HttpProjectEventReceiver;
 import com.taskflow.notification.api.HttpTaskEventReceiver;
+import com.taskflow.notification.api.ProjectChangeSender;
+import com.taskflow.notification.api.ProjectEventReceiver;
 import com.taskflow.notification.api.TaskEventReceiver;
 import com.taskflow.project.api.HttpProjectDirectory;
 import com.taskflow.project.api.ProjectDirectory;
@@ -28,5 +31,15 @@ public class RemoteServicesConfig {
 	@Bean
 	TaskEventReceiver taskEventReceiver(ServiceClients clients) {
 		return new HttpTaskEventReceiver(clients.forService("notification"));
+	}
+
+	@Bean
+	ProjectEventReceiver projectEventReceiver(ServiceClients clients) {
+		return new HttpProjectEventReceiver(clients.forService("notification"));
+	}
+
+	@Bean
+	ProjectChangeSender projectChangeSender(ProjectEventReceiver receiver) {
+		return new ProjectChangeSender(receiver);
 	}
 }

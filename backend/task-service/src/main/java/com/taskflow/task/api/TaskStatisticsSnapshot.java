@@ -12,7 +12,7 @@ import java.util.Set;
  * @param projectsWithOverdue projects that have at least one overdue task
  * @param averageCompletionDays mean days from creation to completion for tasks completed since the given
  *        instant; null when there are none
- * @param openByAssignee assignee user ID → their unfinished and overdue task counts
+ * @param openByAssignee assignee user ID → what they still have to do
  */
 public record TaskStatisticsSnapshot(
 		Map<String, Long> byStatus,
@@ -22,6 +22,9 @@ public record TaskStatisticsSnapshot(
 		Double averageCompletionDays,
 		Map<Long, AssigneeLoad> openByAssignee) {
 
-	public record AssigneeLoad(long open, long overdue) {
+	/** Unfinished tasks of one person: how many, how many of them overdue, their estimates, and how many have none. */
+	public record AssigneeLoad(long open, long overdue, long estimatedMinutes, long withoutEstimate) {
+
+		public static final AssigneeLoad NONE = new AssigneeLoad(0, 0, 0, 0);
 	}
 }

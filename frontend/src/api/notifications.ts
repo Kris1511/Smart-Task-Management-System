@@ -24,6 +24,11 @@ export async function markNotificationRead(id: number): Promise<AppNotification>
   return data
 }
 
+export async function markNotificationUnread(id: number): Promise<AppNotification> {
+  const { data } = await apiClient.patch<AppNotification>(`/notifications/${id}/unread`)
+  return data
+}
+
 export async function markAllNotificationsRead(): Promise<number> {
   const { data } = await apiClient.post<{ updated: number }>('/notifications/read-all')
   return data.updated

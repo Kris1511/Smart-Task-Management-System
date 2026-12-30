@@ -18,10 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.web.PageResponse;
-import com.taskflow.task.dto.TaskDtos.AddCommentRequest;
+import com.taskflow.task.dto.TaskDtos.CommentRequest;
 import com.taskflow.task.dto.TaskDtos.CommentResponse;
+import com.taskflow.task.dto.TaskDtos.CommentVersion;
 import com.taskflow.task.dto.TaskDtos.CreateTaskRequest;
 import com.taskflow.task.dto.TaskDtos.ProjectProgress;
+import com.taskflow.task.dto.TaskDtos.ReassignRequest;
 import com.taskflow.task.dto.TaskDtos.TaskEventResponse;
 import com.taskflow.task.dto.TaskDtos.TaskResponse;
 import com.taskflow.task.dto.TaskDtos.UpdateStatusRequest;
@@ -29,6 +31,8 @@ import com.taskflow.task.dto.TaskDtos.UpdateTaskRequest;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 import com.taskflow.task.service.TaskActivityService;
+import com.taskflow.task.service.TaskCommentService;
+import com.taskflow.task.service.TaskReassignService;
 import com.taskflow.task.service.TaskService;
 import com.taskflow.task.service.TaskService.TaskFilter;
 
@@ -40,11 +44,16 @@ import jakarta.validation.Valid;
 public class TaskController {
 
 	private final TaskService tasks;
+	private final TaskCommentService comments;
 	private final TaskActivityService activity;
+	private final TaskReassignService reassignment;
 
-	public TaskController(TaskService tasks, TaskActivityService activity) {
+	public TaskController(TaskService tasks, TaskCommentService comments, TaskActivityService activity,
+			TaskReassignService reassignment) {
 		this.tasks = tasks;
+		this.comments = comments;
 		this.activity = activity;
+		this.reassignment = reassignment;
 	}
 
 	@PostMapping
@@ -63,12 +72,19 @@ public class TaskController {
 			@RequestParam(required = false) Instant dueFrom,
 			@RequestParam(required = false) Instant dueTo,
 			@RequestParam(defaultValue = "false") boolean overdue,
+			@RequestParam(defaultValue = "false") boolean open,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "20") int size,
 			@RequestParam(required = false) String sort,
 			CurrentUser actor) {
-		TaskFilter filter = new TaskFilter(q, projectId, status, priority, assignee, dueFrom, dueTo, overdue);
+		TaskFilter filter = new TaskFilter(q, projectId, status, priority, assignee, dueFrom, dueTo, overdue, open);
 		return tasks.search(filter, page, size, sort, actor);
+	}
+
+	/** Gives several tasks to one person: all of them or, if one cannot be moved, none. */
+	@PostMapping("/reassign")
+	public List<TaskResponse> reassign(@Valid @RequestBody ReassignRequest request, CurrentUser actor) {
+		return reassignment.reassign(request, actor);
 	}
 
 	/** Task counts per project, e.g. {@code ?projectIds=1,2,3}. Projects the caller cannot see are left out. */
@@ -91,7 +107,7 @@ public class TaskController {
 	@PatchMapping("/{taskId}/status")
 	public TaskResponse changeStatus(@PathVariable long taskId, @Valid @RequestBody UpdateStatusRequest request,
 			CurrentUser actor) {
-		return tasks.changeStatus(taskId, request.status(), actor);
+		return tasks.changeStatus(taskId, request.status(), request.overrideDependencies(), actor);
 	}
 
 	/** Deletes (soft) the task. */
@@ -103,14 +119,34 @@ public class TaskController {
 
 	@GetMapping("/{taskId}/comments")
 	public List<CommentResponse> comments(@PathVariable long taskId, CurrentUser actor) {
-		return activity.comments(taskId, actor);
+		return comments.list(taskId, actor);
 	}
 
 	@PostMapping("/{taskId}/comments")
 	public ResponseEntity<CommentResponse> addComment(@PathVariable long taskId,
-			@Valid @RequestBody AddCommentRequest request, CurrentUser actor) {
-		CommentResponse created = activity.addComment(taskId, request.body(), actor);
+			@Valid @RequestBody CommentRequest request, CurrentUser actor) {
+		CommentResponse created = comments.add(taskId, request.body(), actor);
 		return ResponseEntity.created(URI.create("/api/tasks/" + taskId + "/comments/" + created.id())).body(created);
+	}
+
+	/** The author only. */
+	@PutMapping("/{taskId}/comments/{commentId}")
+	public CommentResponse editComment(@PathVariable long taskId, @PathVariable long commentId,
+			@Valid @RequestBody CommentRequest request, CurrentUser actor) {
+		return comments.edit(taskId, commentId, request.body(), actor);
+	}
+
+	/** The author and the project's managers. */
+	@DeleteMapping("/{taskId}/comments/{commentId}")
+	public ResponseEntity<Void> deleteComment(@PathVariable long taskId, @PathVariable long commentId, CurrentUser actor) {
+		comments.delete(taskId, commentId, actor);
+		return ResponseEntity.noContent().build();
+	}
+
+	/** Earlier texts of the comment, newest first. */
+	@GetMapping("/{taskId}/comments/{commentId}/versions")
+	public List<CommentVersion> commentVersions(@PathVariable long taskId, @PathVariable long commentId, CurrentUser actor) {
+		return comments.earlierVersions(taskId, commentId, actor);
 	}
 
 	@GetMapping("/{taskId}/history")

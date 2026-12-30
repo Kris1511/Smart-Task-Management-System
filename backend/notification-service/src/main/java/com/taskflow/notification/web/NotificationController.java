@@ -56,6 +56,11 @@ public class NotificationController {
 		return notifications.markRead(id, actor);
 	}
 
+	@PatchMapping("/{id}/unread")
+	public NotificationResponse markUnread(@PathVariable long id, CurrentUser actor) {
+		return notifications.markUnread(id, actor);
+	}
+
 	@PostMapping("/read-all")
 	public MarkAllReadResult markAllRead(CurrentUser actor) {
 		return notifications.markAllRead(actor);

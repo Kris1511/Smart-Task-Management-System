@@ -126,6 +126,8 @@ export interface Project {
   archivedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Sent back when saving the form, so that nobody overwrites a change they have not seen (409). */
+  version: number
 }
 
 export interface ProjectQuery {
@@ -143,6 +145,11 @@ export interface ProjectInput {
   status: ProjectStatus
   startDate: string | null
   endDate: string | null
+}
+
+export interface UpdateProjectInput extends ProjectInput {
+  /** The version the form was opened with. */
+  version: number
 }
 
 export interface ProjectMember {
@@ -192,15 +199,24 @@ export interface Task {
   dueAt: string | null
   /** Due in the past and not done — computed by the server. */
   overdue: boolean
+  estimatedMinutes: number | null
+  /** Unfinished tasks this one waits for; 0 once it is done itself. */
+  openDependencies: number
+  /** The recurring task that created this one. */
+  recurringTaskId: number | null
   /** Set while the status is DONE. */
   completedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Sent back when saving the form, so that nobody overwrites a change they have not seen (409). */
+  version: number
   /** Tasks of an archived project are read-only. */
   projectArchived: boolean
   /** What the caller may do — decided by the server, which checks again on every write. */
   canEdit: boolean
   canChangeStatus: boolean
+  /** What the caller may change the status to; empty if they may not change it. */
+  allowedStatuses: TaskStatus[]
   canComment: boolean
 }
 
@@ -214,12 +230,14 @@ export interface TaskQuery {
   dueFrom?: string
   dueTo?: string
   overdue?: boolean
+  /** Only tasks that are not done. */
+  open?: boolean
   page: number
   size: number
   sort?: `${TaskSortField},${'asc' | 'desc'}`
 }
 
-/** Editable fields. A null assignee, description or due date clears it. */
+/** Editable fields. A null assignee, description, due date or estimate clears it. */
 export interface TaskInput {
   title: string
   description: string | null
@@ -227,6 +245,14 @@ export interface TaskInput {
   status: TaskStatus
   priority: TaskPriority
   dueAt: string | null
+  estimatedMinutes: number | null
+}
+
+export interface UpdateTaskInput extends TaskInput {
+  /** The version the form was opened with. */
+  version: number
+  /** Managers only: done, although the task still waits for others. */
+  overrideDependencies?: boolean
 }
 
 export interface CreateTaskInput extends TaskInput {
@@ -238,6 +264,18 @@ export interface TaskComment {
   author: PersonRef
   body: string
   createdAt: string
+  /** Null if the text was never changed. Earlier texts: `listCommentVersions`. */
+  editedAt: string | null
+  /** The people addressed with "@Full Name" in the text. */
+  mentions: { userId: number; name: string }[]
+  canEdit: boolean
+  canDelete: boolean
+}
+
+/** An earlier text of a comment. */
+export interface CommentVersion {
+  body: string
+  writtenAt: string
 }
 
 export const TASK_EVENT_TYPES = [
@@ -247,13 +285,21 @@ export const TASK_EVENT_TYPES = [
   'PRIORITY_CHANGED',
   'ASSIGNEE_CHANGED',
   'DUE_DATE_CHANGED',
+  'ESTIMATE_CHANGED',
+  'DEPENDENCY_ADDED',
+  'DEPENDENCY_REMOVED',
+  'DEPENDENCY_OVERRIDDEN',
+  'COMMENT_DELETED',
+  'ATTACHMENT_ADDED',
+  'ATTACHMENT_REPLACED',
+  'ATTACHMENT_DELETED',
   'DELETED',
 ] as const
 export type TaskEventType = (typeof TASK_EVENT_TYPES)[number]
 
 /**
- * A history entry. Values: status / priority names, ISO instants (due date) or assignee names;
- * null means "none".
+ * A history entry. Values: status / priority names, ISO instants (due date), assignee names, minutes (estimate), task
+ * titles (dependencies), the comment's author or file names; null means "none".
  */
 export interface TaskEvent {
   id: number
@@ -262,6 +308,166 @@ export interface TaskEvent {
   oldValue: string | null
   newValue: string | null
   createdAt: string
+}
+
+/** Another task of the same project, in a list of dependencies. */
+export interface TaskLink {
+  id: number
+  title: string
+  status: TaskStatus
+  assignee: PersonRef | null
+  dueAt: string | null
+}
+
+export interface TaskDependencies {
+  /** Must be done first. */
+  waitsFor: TaskLink[]
+  /** Wait for this one. */
+  neededBy: TaskLink[]
+}
+
+// ---------------------------------------------------------------------------
+// Files — /api/tasks/{id}/attachments, /api/projects/{id}/attachments
+// ---------------------------------------------------------------------------
+
+export type AttachmentType = 'PDF' | 'DOC' | 'DOCX' | 'XLS' | 'XLSX' | 'PNG' | 'JPG'
+
+export interface Attachment {
+  id: number
+  fileName: string
+  type: AttachmentType
+  /** Bytes. */
+  size: number
+  uploadedBy: PersonRef
+  uploadedAt: string
+  /** Whether the caller may replace and delete it. */
+  canChange: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Recurring tasks — /api/tasks/recurring. Dates are calendar dates in the rule's time zone.
+// ---------------------------------------------------------------------------
+
+export const RECURRENCE_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const
+export type RecurrenceFrequency = (typeof RECURRENCE_FREQUENCIES)[number]
+export type RecurringTaskStatus = 'ACTIVE' | 'PAUSED' | 'ENDED'
+
+/** A rule that creates a task again and again. */
+export interface RecurringTask {
+  id: number
+  project: ProjectSummary
+  title: string
+  description: string | null
+  assignee: PersonRef | null
+  priority: TaskPriority
+  estimatedMinutes: number | null
+  frequency: RecurrenceFrequency
+  /** Every how many days, weeks or months. */
+  interval: number
+  startDate: string
+  endDate: string | null
+  timeZone: string
+  /** Each task is created this many days before it is due. */
+  createDaysBefore: number
+  status: RecurringTaskStatus
+  /** Due date of the next task; null while paused and after the end. */
+  nextDate: string | null
+  nextRunAt: string | null
+  createdBy: PersonRef
+  version: number
+  canEdit: boolean
+}
+
+export interface RecurringTaskInput {
+  /** Used when creating; a rule cannot move to another project. */
+  projectId: number
+  title: string
+  description: string | null
+  assigneeUserId: number | null
+  priority: TaskPriority
+  estimatedMinutes: number | null
+  frequency: RecurrenceFrequency
+  interval: number
+  startDate: string
+  endDate: string | null
+  timeZone: string
+  createDaysBefore: number
+  /** When changing: the version the form was opened with. */
+  version?: number
+}
+
+export interface RecurringTaskQuery {
+  projectId?: number
+  includeEnded?: boolean
+  page: number
+  size: number
+}
+
+// ---------------------------------------------------------------------------
+// Time tracking — /api/tasks/{id}/time, /api/tasks/time, /api/tasks/timer, /api/reports/time
+// ---------------------------------------------------------------------------
+
+export interface TimeEntry {
+  id: number
+  /** Null if the task was deleted or the caller may no longer see it. */
+  task: { id: number; title: string; project: ProjectSummary } | null
+  person: PersonRef
+  startedAt: string
+  /** Null while the timer is running, like `seconds`. */
+  endedAt: string | null
+  seconds: number | null
+  /** Entered or corrected by hand. */
+  manual: boolean
+  note: string | null
+  canEdit: boolean
+  canDelete: boolean
+}
+
+export interface TimeEntryInput {
+  startedAt: string
+  endedAt: string
+  note: string | null
+}
+
+export interface TaskTime {
+  estimatedMinutes: number | null
+  /** Finished time of everybody. */
+  trackedSeconds: number
+  /** Newest first: everybody's for the project's managers, otherwise the caller's own. */
+  entries: TimeEntry[]
+  canTrack: boolean
+}
+
+/** The caller's own entries that start in the period, newest first. */
+export interface MyTime {
+  from: string
+  to: string
+  trackedSeconds: number
+  entries: TimeEntry[]
+}
+
+/** Time recorded in the projects the caller manages. */
+export interface TimeReport {
+  generatedAt: string
+  timeZone: string
+  from: string
+  to: string
+  trackedSeconds: number
+  projects: { id: number; name: string; trackedSeconds: number; people: number }[]
+  people: { userId: number; fullName: string; trackedSeconds: number; tasks: number }[]
+  /** The tasks with the most time in the period, at most 50. */
+  tasks: TimeReportTask[]
+}
+
+export interface TimeReportTask {
+  id: number
+  title: string
+  projectId: number
+  projectName: string
+  trackedSeconds: number
+  estimatedMinutes: number | null
+  /** All time ever, which is what the estimate is compared with. */
+  totalSeconds: number
 }
 
 /** Task counts of one project (`GET /api/tasks/progress`). */
@@ -348,9 +554,15 @@ export const NOTIFICATION_TYPES = [
   'TASK_ASSIGNED',
   'TASK_UNASSIGNED',
   'TASK_STATUS_CHANGED',
+  'TASK_PRIORITY_CHANGED',
   'TASK_UPDATED',
   'TASK_COMMENTED',
+  'TASK_MENTIONED',
   'TASK_DUE_SOON',
+  'TASK_OVERDUE',
+  'PROJECT_MEMBER_ADDED',
+  'PROJECT_MEMBER_REMOVED',
+  'PROJECT_ROLE_CHANGED',
 ] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 
@@ -359,8 +571,8 @@ export interface AppNotification {
   type: NotificationType
   title: string
   message: string
-  /** 'TASK' with the task ID in referenceId, or null. */
-  referenceType: 'TASK' | null
+  /** What `referenceId` is the ID of; null if there is nothing to open. */
+  referenceType: 'TASK' | 'PROJECT' | null
   referenceId: number | null
   read: boolean
   createdAt: string
@@ -369,7 +581,7 @@ export interface AppNotification {
 export interface NotificationPreference {
   type: NotificationType
   enabled: boolean
-  /** False for types that are always delivered (assignment changes). */
+  /** False for types that are always delivered (assignments and project membership). */
   optional: boolean
 }
 
@@ -377,7 +589,7 @@ export interface NotificationPreference {
 // Team members — GET /api/team (people in the projects the caller can see)
 // ---------------------------------------------------------------------------
 
-export const TEAM_SORTS = ['name', 'openTasks', 'workload'] as const
+export const TEAM_SORTS = ['name', 'openTasks', 'overdueTasks', 'completedTasks', 'estimatedMinutes', 'workload'] as const
 export type TeamSortField = (typeof TEAM_SORTS)[number]
 
 export interface TeamQuery {
@@ -406,6 +618,12 @@ export interface TeamMember {
   /** Counted in the caller's visible projects (or the chosen one). */
   openTasks: number
   overdueTasks: number
+  /** Finished in the last 30 days. */
+  completedTasks: number
+  /** The estimates of the open tasks added up… */
+  estimatedMinutes: number
+  /** …and how many of them have no estimate. */
+  tasksWithoutEstimate: number
   workload: WorkloadStatus
 }
 

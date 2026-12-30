@@ -178,7 +178,7 @@ public class DashboardService {
 			if (user == null) {
 				continue;
 			}
-			AssigneeLoad l = load.getOrDefault(id, new AssigneeLoad(0, 0));
+			AssigneeLoad l = load.getOrDefault(id, AssigneeLoad.NONE);
 			if (!user.active() && l.open() == 0) {
 				continue;
 			}

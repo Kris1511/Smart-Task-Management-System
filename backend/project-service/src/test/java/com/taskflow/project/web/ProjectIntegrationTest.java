@@ -194,6 +194,23 @@ class ProjectIntegrationTest extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.fieldErrors[0].field").value("status"));
 	}
 
+	/** Somebody who still has the old version open must not overwrite what another person saved meanwhile. */
+	@Test
+	void anEditBasedOnAnOldVersionIsRefused() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		String url = "/api/projects/" + createProject(pm, "Versions");
+		String seen = json(mvc.perform(as(pm, get(url))).andReturn(), "$.version");
+		String edit = "{\"name\":\"%s\",\"status\":\"ACTIVE\",\"version\":" + seen + "}";
+
+		mvc.perform(as(pm, put(url), edit.formatted("First"))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(Integer.parseInt(seen) + 1));
+		mvc.perform(as(pm, put(url), edit.formatted("Second"))).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("This project was changed by someone else. Reload it and make your changes again."));
+		mvc.perform(as(pm, get(url))).andExpect(jsonPath("$.name").value("First"));
+		// Callers that send no version keep working as before.
+		mvc.perform(as(pm, put(url), "{\"name\":\"Third\",\"status\":\"ACTIVE\"}")).andExpect(status().isOk());
+	}
+
 	@Test
 	void adminCanViewAndManageAnyProject() throws Exception {
 		TestUser pm = createUser(Role.PROJECT_MANAGER);

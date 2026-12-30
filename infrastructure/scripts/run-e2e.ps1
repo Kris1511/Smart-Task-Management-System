@@ -131,22 +131,48 @@ try {
 	& (Join-Path $PSScriptRoot "start-backend.ps1") -InstanceDir $instance -Container $container -Build:$Build
 
 	foreach ($name in $testVariables.Keys) { Set-Item "env:$name" $testVariables[$name] }
+	# A mode of its own: Vite refuses a second preview of the same project and mode, and the normal one may be running.
 	$script:web = Start-Process (Get-Command node).Source -PassThru -WindowStyle Hidden -WorkingDirectory $frontend `
 		-RedirectStandardOutput (Join-Path $instance ".run\logs\web.log") -RedirectStandardError (Join-Path $instance ".run\logs\web.err.log") `
 		-ArgumentList @("node_modules\vite\bin\vite.js", "preview", "--outDir", "`"$(Join-Path $instance "web")`"",
-			"--host", "127.0.0.1", "--port", $ports.WEB, "--strictPort")
+			"--mode", "e2e", "--host", "127.0.0.1", "--port", $ports.WEB, "--strictPort")
 	$deadline = (Get-Date).AddSeconds(30)
 	while ($true) {
 		try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 $webUrl).StatusCode -eq 200) { break } } catch { Start-Sleep -Milliseconds 300 }
 		if ($script:web.HasExited -or (Get-Date) -gt $deadline) { throw "The web app did not start; see web.err.log." }
 	}
 
+	# The first use of each part after a start loads its classes and opens its connections. On a busy laptop that took over
+	# 20 seconds, longer than the web app waits. The tests are about what TaskFlow does, not about its first seconds.
+	Write-Step "Making the first request to every part"
+	$login = @{ email = $settings.BOOTSTRAP_ADMIN_EMAIL; password = $secrets.BOOTSTRAP_ADMIN_PASSWORD } | ConvertTo-Json
+	$deadline = (Get-Date).AddMinutes(3)
+	$token = $null
+	foreach ($path in "auth/login", "projects", "tasks", "dashboard/summary", "team", "analytics", "reports/projects", "notifications") {
+		while ($true) {
+			try {
+				if ($path -eq "auth/login") {
+					$token = (Invoke-RestMethod -Method Post -Uri "$webUrl/api/$path" -Body $login -ContentType "application/json" -TimeoutSec 60).accessToken
+				}
+				else { [void](Invoke-RestMethod -Uri "$webUrl/api/$path" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60) }
+				break
+			}
+			catch { if ((Get-Date) -gt $deadline) { throw "/api/$path did not answer within 3 minutes: $($_.Exception.Message)" }; Start-Sleep -Seconds 1 }
+		}
+	}
+
 	# ---- 2. Browser tests ----
 
 	Write-Step "Running the browser tests"
 	Push-Location $frontend
-	try { node node_modules\@playwright\test\cli.js test workflow.spec.ts } finally { Pop-Location }
-	if ($LASTEXITCODE -ne 0) { throw "Browser tests failed; see above, and frontend\test-results for screenshots and traces." }
+	try {
+		# One after the other: the first one counts on an empty system.
+		foreach ($spec in "workflow.spec.ts", "task-features.spec.ts", "collaboration.spec.ts") {
+			node node_modules\@playwright\test\cli.js test $spec
+			if ($LASTEXITCODE -ne 0) { throw "Browser tests failed; see above, and frontend\test-results for screenshots and traces." }
+		}
+	}
+	finally { Pop-Location }
 	$cacheLost = "Redis is not available"
 	if (@(Get-ChildItem (Join-Path $instance ".run\logs") -Filter *.log | Select-String -SimpleMatch -List $cacheLost).Count -gt 0) {
 		throw "A service could not use Redis during the tests; see its log."

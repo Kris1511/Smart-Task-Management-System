@@ -156,6 +156,10 @@ services:
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET:-}
       AUTH_SERVICE_URL: http://auth-service:8081
       TASK_SERVICE_URL: http://task-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      FILES_DIR: /files
+    volumes:
+      - project_files:/files
     networks: [data, services]
     depends_on: *after-database
 
@@ -182,6 +186,9 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       PROJECT_SERVICE_URL: http://project-service:8082
       NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      FILES_DIR: /files
+    volumes:
+      - task_files:/files
     networks: [data, services]
     depends_on: *after-database
 
@@ -204,6 +211,7 @@ services:
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET:-}
       AUTH_SERVICE_URL: http://auth-service:8081
       TASK_SERVICE_URL: http://task-service:8083
+      PROJECT_SERVICE_URL: http://project-service:8082
     networks: [data, services]
     depends_on: *after-database
 
@@ -231,7 +239,7 @@ services:
     image: ${TASKFLOW_IMAGES:-taskflow}/web:${TASKFLOW_VERSION:-local}
     build:
       context: ../frontend
-    mem_limit: 64m
+    mem_limit: 128m       # it needs about 10 MB; uploads on their way to the gateway are kept in /tmp, which is memory
     ports:
       - "127.0.0.1:${WEB_PORT:-5173}:8080"
     networks: [web]
@@ -253,3 +261,5 @@ networks:
 
 volumes:
   mysql_data:
+  project_files:        # uploaded files; each service has its own, like the databases
+  task_files:

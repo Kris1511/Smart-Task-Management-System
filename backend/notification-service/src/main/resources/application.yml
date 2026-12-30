@@ -16,6 +16,7 @@ taskflow:
     services:
       auth: ${AUTH_SERVICE_URL:http://localhost:8081}
       task: ${TASK_SERVICE_URL:http://localhost:8083}
+      project: ${PROJECT_SERVICE_URL:http://localhost:8082}
   notifications:
     due-soon:
       enabled: true

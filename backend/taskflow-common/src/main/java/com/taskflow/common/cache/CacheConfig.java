@@ -1,5 +1,7 @@
 package com.taskflow.common.cache;
 
+import java.util.List;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.data.redis.autoconfigure.LettuceClientOptionsBuilderCustomizer;
@@ -18,12 +20,13 @@ import tools.jackson.databind.json.JsonMapper;
 public class CacheConfig {
 
 	@Bean
-	ProjectCache projectCache(StringRedisTemplate redis, JsonMapper json, Environment environment) {
+	ProjectCache projectCache(StringRedisTemplate redis, JsonMapper json, Environment environment,
+			List<ProjectChangeListener> listeners) {
 		// Unlike Spring Boot's own binding, this refuses an environment variable that is not set (prod profile has no
 		// defaults). Otherwise the service would run without its cache and nobody would know why.
 		environment.getRequiredProperty("spring.data.redis.host");
 		environment.getRequiredProperty("spring.data.redis.password");
-		return new ProjectCache(redis, json);
+		return new ProjectCache(redis, json, listeners);
 	}
 
 	/** While the connection is lost, fail at once instead of queueing commands until it is back. */

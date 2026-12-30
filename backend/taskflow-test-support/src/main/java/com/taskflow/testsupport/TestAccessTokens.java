@@ -1,5 +1,6 @@
 package com.taskflow.testsupport;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -27,19 +28,24 @@ public final class TestAccessTokens {
 
 	/** Authorization header value for {@code userId} with {@code role}. */
 	public static String bearer(SecurityProperties security, long userId, Role role) {
+		return "Bearer " + token(security, userId, role, Duration.ofMinutes(15));
+	}
+
+	/** An access token that ends after {@code lifetime}; negative = it has ended already. */
+	public static String token(SecurityProperties security, long userId, Role role, Duration lifetime) {
 		SecurityProperties.Jwt settings = security.jwt();
-		Instant now = Instant.now();
+		Instant end = Instant.now().plus(lifetime);
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 				.issuer(settings.issuer())
 				.audience(List.of(settings.audience()))
 				.subject(Long.toString(userId))
 				.claim(JwtClaims.ROLE, role.name())
-				.issuedAt(now)
-				.expiresAt(now.plusSeconds(900))
+				.issuedAt(end.minus(Duration.ofMinutes(15)))
+				.expiresAt(end)
 				.id(UUID.randomUUID().toString())
 				.build();
 		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
-		return "Bearer " + new NimbusJwtEncoder(new ImmutableSecret<>(JwtConfig.signingKey(settings.secret())))
+		return new NimbusJwtEncoder(new ImmutableSecret<>(JwtConfig.signingKey(settings.secret())))
 				.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
 	}
 }

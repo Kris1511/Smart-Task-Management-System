@@ -6,7 +6,7 @@ import { Spinner } from './Spinner'
 
 export function LoadingState({ label = 'Loading…', className }: { label?: string; className?: string }) {
   return (
-    <div role="status" className={cn('flex flex-col items-center justify-center gap-3 py-12 text-ink-muted', className)}>
+    <div role="status" className={cn('flex animate-fade flex-col items-center justify-center gap-3 py-12 text-ink-muted', className)}>
       <Spinner size="lg" className="text-brand-500" />
       <span className="text-sm">{label}</span>
     </div>

@@ -192,6 +192,7 @@ describe('TasksPage', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /title/i }), '  Set up CI ')
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /priority/i }), 'URGENT')
     await userEvent.type(within(dialog).getByLabelText(/due date/i), '2027-01-15')
+    await userEvent.type(within(dialog).getByRole('spinbutton', { name: /estimate/i }), '1.5')
     await userEvent.click(within(dialog).getByRole('button', { name: /create task/i }))
 
     await waitFor(() =>
@@ -203,6 +204,7 @@ describe('TasksPage', () => {
         status: 'TODO',
         priority: 'URGENT',
         dueAt: new Date(2027, 0, 15, 23, 59, 59).toISOString(),
+        estimatedMinutes: 90,
       }),
     )
     await waitFor(() => expect(router.state.location.pathname).toBe('/tasks/30'))

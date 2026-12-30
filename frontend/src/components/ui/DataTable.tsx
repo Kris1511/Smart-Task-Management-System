@@ -18,6 +18,7 @@ export function DataTable<T>({
   rowKey,
   caption,
   empty,
+  narrow = false,
 }: {
   columns: Column<T>[]
   rows: T[]
@@ -25,6 +26,8 @@ export function DataTable<T>({
   /** Visually hidden caption that names the table for screen readers. */
   caption: string
   empty?: ReactNode
+  /** For a few short columns that fit on a phone without scrolling. */
+  narrow?: boolean
 }) {
   if (rows.length === 0 && empty) return <>{empty}</>
 
@@ -32,7 +35,7 @@ export function DataTable<T>({
   // without it they escape the clip and widen the whole page on mobile.
   return (
     <div className="relative -mx-5 overflow-x-auto px-5">
-      <table className="w-full min-w-[520px] border-collapse text-sm">
+      <table className={cn('w-full border-collapse text-sm', !narrow && 'min-w-[520px]')}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">

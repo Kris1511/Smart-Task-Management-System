@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.taskflow.support.IntegrationTestSupport;
@@ -13,7 +14,7 @@ import com.taskflow.testsupport.TestUser;
 /** Helpers shared by the task tests. */
 public abstract class TaskTestSupport extends IntegrationTestSupport {
 
-	protected MockHttpServletRequestBuilder as(TestUser user, MockHttpServletRequestBuilder request) {
+	protected <B extends AbstractMockHttpServletRequestBuilder<B>> B as(TestUser user, B request) {
 		return request.header(HttpHeaders.AUTHORIZATION, bearer(user));
 	}
 

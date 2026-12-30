@@ -23,7 +23,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <button
             type="button"
             onClick={() => void logout()}
-            className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-page hover:text-ink"
+            className="mt-1 flex w-full items-center gap-3 rounded-full px-4 py-2 text-sm font-medium text-ink-muted transition duration-200 hover:bg-page hover:text-ink active:scale-95"
           >
             <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
             Logout
@@ -37,7 +37,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 function NavSection({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate?: () => void }) {
   return (
     <div>
-      <p className="mb-2 px-3 text-xs font-medium tracking-wide text-ink-subtle">{title}</p>
+      <p className="mb-2 px-4 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">{title}</p>
       <ul className="flex flex-col gap-1">
         {items.map((item) => (
           <li key={item.to}>
@@ -46,8 +46,10 @@ function NavSection({ title, items, onNavigate }: { title: string; items: NavIte
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  isActive ? 'bg-brand-50 text-brand-600' : 'text-ink-muted hover:bg-page hover:text-ink',
+                  // The black pill is the ::before layer: it stretches in from the left when its page opens.
+                  'relative isolate flex items-center gap-3 rounded-full px-4 py-2 text-sm font-medium transition-colors duration-300',
+                  'before:absolute before:inset-0 before:-z-10 before:origin-left before:rounded-full before:bg-brand-500 before:transition before:duration-300 before:ease-out-soft',
+                  isActive ? 'text-on-brand before:shadow-md' : 'text-ink-muted before:scale-x-50 before:opacity-0 hover:bg-page hover:text-ink',
                 )
               }
             >

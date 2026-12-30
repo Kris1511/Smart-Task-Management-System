@@ -10,9 +10,11 @@ import jakarta.validation.constraints.NotNull;
  *
  * @param assigneeUserId the assignee after the change (null if unassigned)
  * @param previousAssigneeUserId for ASSIGNED/UNASSIGNED: the assignee before the change
- * @param oldValue for STATUS_CHANGED: the previous status name
- * @param newValue for STATUS_CHANGED: the new status name; for COMMENTED: the comment text
- * @param changes for UPDATED: what changed, e.g. "priority", "due date", "details"
+ * @param oldValue for STATUS_CHANGED and PRIORITY_CHANGED: the previous status or priority name
+ * @param newValue for STATUS_CHANGED and PRIORITY_CHANGED: the new name; for COMMENTED and MENTIONED: the comment text
+ * @param changes for UPDATED: what changed, e.g. "due date", "details"
+ * @param mentionedUserIds for COMMENTED and MENTIONED: who is addressed in the comment. The task service has checked that
+ * they belong to the project
  */
 public record TaskNotificationEvent(
 		@NotNull Kind kind,
@@ -24,9 +26,19 @@ public record TaskNotificationEvent(
 		long reporterUserId,
 		String oldValue,
 		String newValue,
-		List<String> changes) {
+		List<String> changes,
+		List<Long> mentionedUserIds) {
+
+	/** An event without mentions. */
+	public TaskNotificationEvent(Kind kind, long taskId, String taskTitle, long actorUserId, Long assigneeUserId,
+			Long previousAssigneeUserId, long reporterUserId, String oldValue, String newValue, List<String> changes) {
+		this(kind, taskId, taskTitle, actorUserId, assigneeUserId, previousAssigneeUserId, reporterUserId, oldValue, newValue,
+				changes, List.of());
+	}
 
 	public enum Kind {
-		ASSIGNED, UNASSIGNED, STATUS_CHANGED, UPDATED, COMMENTED
+		ASSIGNED, UNASSIGNED, STATUS_CHANGED, PRIORITY_CHANGED, UPDATED, COMMENTED,
+		/** Somebody was added to an existing comment; only they are told. */
+		MENTIONED
 	}
 }

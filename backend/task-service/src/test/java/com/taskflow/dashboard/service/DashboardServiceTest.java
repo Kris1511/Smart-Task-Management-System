@@ -125,7 +125,7 @@ class DashboardServiceTest {
 				2L, new UserSummary(2, "Ben", "b@x", "Dev", Role.EMPLOYEE, true),
 				3L, new UserSummary(3, "Cy", "c@x", null, Role.EMPLOYEE, false),
 				4L, new UserSummary(4, "Di", "d@x", null, Role.EMPLOYEE, false));
-		Map<Long, AssigneeLoad> load = Map.of(2L, new AssigneeLoad(3, 1), 3L, new AssigneeLoad(2, 0));
+		Map<Long, AssigneeLoad> load = Map.of(2L, new AssigneeLoad(3, 1, 0, 0), 3L, new AssigneeLoad(2, 0, 0, 0));
 
 		List<WorkloadRow> rows = DashboardService.workload(Set.of(1L, 2L, 3L, 4L, 99L), directory, load);
 
@@ -139,7 +139,7 @@ class DashboardServiceTest {
 				1L, new UserSummary(1, "Ana", "a@x", null, Role.EMPLOYEE, true),
 				2L, new UserSummary(2, "Ben", "b@x", null, Role.EMPLOYEE, true),
 				3L, new UserSummary(3, "Cy", "c@x", null, Role.EMPLOYEE, false));
-		Map<Long, AssigneeLoad> load = Map.of(1L, new AssigneeLoad(1, 0), 3L, new AssigneeLoad(4, 0));
+		Map<Long, AssigneeLoad> load = Map.of(1L, new AssigneeLoad(1, 0, 0, 0), 3L, new AssigneeLoad(4, 0, 0, 0));
 		assertThat(DashboardService.utilization(Set.of(1L, 2L, 3L), directory, load)).isEqualTo(0.5);
 		assertThat(DashboardService.utilization(Set.of(3L), directory, load)).isNull();
 	}

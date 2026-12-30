@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,29 @@ class TeamIntegrationTest extends TaskTestSupport {
 				.andExpect(jsonPath("$.content[0].projects[0].projectRole").value("MEMBER"))
 				.andExpect(jsonPath("$.content[1].projects[0].projectRole").value("OWNER"))
 				.andExpect(jsonPath("$.content[1].workload").value("LIGHT"));
+	}
+
+	/** Pending, completed and overdue tasks, and the estimated time of the pending ones. */
+	@Test
+	void theWorkloadOfEachPerson() throws Exception {
+		createTask(pm, projectId, "Estimated", assignee(employee) + ",\"estimatedMinutes\":90");
+		createTask(pm, projectId, "Also", assignee(employee) + ",\"estimatedMinutes\":30");
+		createTask(pm, projectId, "Done", assignee(employee) + ",\"status\":\"DONE\",\"estimatedMinutes\":600");
+		long old = createTask(pm, projectId, "Done long ago", assignee(employee) + ",\"status\":\"DONE\"");
+		jdbc.update("UPDATE tasks SET created_at = NOW(6) - INTERVAL 60 DAY, completed_at = NOW(6) - INTERVAL 31 DAY WHERE id = ?", old);
+
+		mvc.perform(as(pm, get("/api/team").param("sort", "estimatedMinutes,desc"))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].userId").value(employee.getId()))
+				.andExpect(jsonPath("$.content[0].openTasks").value(4)).andExpect(jsonPath("$.content[0].overdueTasks").value(1))
+				.andExpect(jsonPath("$.content[0].completedTasks").value(1))
+				.andExpect(jsonPath("$.content[0].estimatedMinutes").value(120))
+				.andExpect(jsonPath("$.content[0].tasksWithoutEstimate").value(2))
+				.andExpect(jsonPath("$.content[1].completedTasks").value(0))
+				.andExpect(jsonPath("$.content[1].estimatedMinutes").value(0));
+		for (String sort : List.of("completedTasks", "overdueTasks")) {
+			mvc.perform(as(pm, get("/api/team").param("sort", sort + ",desc")))
+					.andExpect(jsonPath("$.content[0].userId").value(employee.getId()));
+		}
 	}
 
 	@Test

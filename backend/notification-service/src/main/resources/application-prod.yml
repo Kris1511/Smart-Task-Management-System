@@ -14,6 +14,7 @@ taskflow:
     services:
       auth: ${AUTH_SERVICE_URL}
       task: ${TASK_SERVICE_URL}
+      project: ${PROJECT_SERVICE_URL}
 
 logging:
   level:

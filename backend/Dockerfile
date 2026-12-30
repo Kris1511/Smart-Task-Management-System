@@ -16,6 +16,8 @@ RUN cp "$SERVICE"/target/"$SERVICE"-*.jar /app.jar && java -Djarmode=tools -jar 
 FROM eclipse-temurin:17.0.21.1_2-jre-alpine-3.24
 # Security updates that are newer than the base image.
 RUN apk upgrade --no-cache
+# For uploaded files. A new Docker volume takes over the owner of the folder it is mounted on.
+RUN mkdir /files && chown 10001:10001 /files
 WORKDIR /app
 COPY --from=unpack /unpacked/dependencies/ ./
 COPY --from=unpack /unpacked/spring-boot-loader/ ./

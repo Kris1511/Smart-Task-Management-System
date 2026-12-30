@@ -6,7 +6,7 @@ spring:
   application:
     name: project-service
   config:
-    import: classpath:taskflow-defaults.yml, classpath:taskflow-cache-defaults.yml
+    import: classpath:taskflow-defaults.yml, classpath:taskflow-cache-defaults.yml, classpath:taskflow-files-defaults.yml
 
 server:
   port: ${PROJECT_SERVICE_PORT:8082}
@@ -16,3 +16,4 @@ taskflow:
     services:
       auth: ${AUTH_SERVICE_URL:http://localhost:8081}
       task: ${TASK_SERVICE_URL:http://localhost:8083}
+      notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}

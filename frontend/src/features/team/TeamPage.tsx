@@ -18,6 +18,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useProjects } from '../projects/queries'
 import { AddToProjectDialog } from './AddToProjectDialog'
 import { useTeam } from './queries'
+import { TeamTabs } from './TeamTabs'
 
 const PAGE_SIZE = 20
 /** Project chips shown per person before "+N more". */
@@ -142,6 +143,9 @@ export function TeamPage() {
     <div>
       <PageHeader title="Team members" description="People in the projects you can access, with their current workload." />
       <SuccessNotice message={notice} onDismiss={() => setNotice(null)} />
+      <div className="mb-4 flex">
+        <TeamTabs />
+      </div>
 
       <Card>
         <div role="group" aria-label="Filters" className="mb-4 flex flex-wrap items-end gap-3">

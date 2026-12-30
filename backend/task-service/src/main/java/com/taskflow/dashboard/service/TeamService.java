@@ -1,6 +1,7 @@
 package com.taskflow.dashboard.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,9 +37,15 @@ import com.taskflow.task.api.TaskStatisticsSnapshot.AssigneeLoad;
 @Service
 public class TeamService {
 
+	/** How far back finished tasks are counted. */
+	private static final Duration COMPLETED_PERIOD = Duration.ofDays(30);
+
 	static final Map<String, Comparator<TeamMember>> SORTS = Map.of(
 			"name", Comparator.comparing(TeamMember::fullName, String.CASE_INSENSITIVE_ORDER),
 			"openTasks", Comparator.comparingLong(TeamMember::openTasks),
+			"overdueTasks", Comparator.comparingLong(TeamMember::overdueTasks),
+			"completedTasks", Comparator.comparingLong(TeamMember::completedTasks),
+			"estimatedMinutes", Comparator.comparingLong(TeamMember::estimatedMinutes),
 			"workload", Comparator.comparing(TeamMember::workload));
 
 	private final ProjectDirectory projects;
@@ -77,7 +84,9 @@ public class TeamService {
 			projectsByUser.computeIfAbsent(m.userId(), k -> new ArrayList<>())
 					.add(new MemberProject(m.projectId(), visible.get(m.projectId()).name(), m.projectRole()));
 		}
-		Map<Long, AssigneeLoad> load = tasks.openByAssignee(visible.keySet(), Instant.now(clock));
+		Instant now = Instant.now(clock);
+		Map<Long, AssigneeLoad> load = tasks.openByAssignee(visible.keySet(), now);
+		Map<Long, Long> completed = tasks.completedByAssignee(visible.keySet(), now.minus(COMPLETED_PERIOD));
 		Map<Long, UserSummary> people = users.findByIds(projectsByUser.keySet());
 
 		String needle = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
@@ -88,9 +97,10 @@ public class TeamService {
 				return;
 			}
 			memberOf.sort(Comparator.comparing(MemberProject::name, String.CASE_INSENSITIVE_ORDER));
-			AssigneeLoad l = load.getOrDefault(userId, new AssigneeLoad(0, 0));
+			AssigneeLoad l = load.getOrDefault(userId, AssigneeLoad.NONE);
 			rows.add(new TeamMember(userId, user.fullName(), user.email(), user.jobTitle(), user.role(), user.active(),
-					List.copyOf(memberOf), l.open(), l.overdue(), Workload.status(l.open(), l.overdue())));
+					List.copyOf(memberOf), l.open(), l.overdue(), completed.getOrDefault(userId, 0L), l.estimatedMinutes(),
+					l.withoutEstimate(), Workload.status(l.open(), l.overdue())));
 		});
 		rows.sort(order.thenComparing(TeamMember::fullName, String.CASE_INSENSITIVE_ORDER)
 				.thenComparingLong(TeamMember::userId));
@@ -110,7 +120,7 @@ public class TeamService {
 		return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
 	}
 
-	/** {@code name} (default), {@code openTasks} or {@code workload}, optionally {@code ,asc|desc}. */
+	/** {@code name} (default) or another key of {@link #SORTS}, optionally {@code ,asc|desc}. */
 	static Comparator<TeamMember> order(String sort) {
 		if (sort == null || sort.isBlank()) {
 			return SORTS.get("name");

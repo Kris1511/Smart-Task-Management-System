@@ -2,16 +2,21 @@
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 
-# The services, in the order they are listed everywhere: database, account, .env password and tables of each.
+# The services, in the order they are listed everywhere: database, account and .env password of each, the tables it took over
+# from the single application (with the migrations that created them there), and the tables it has added since.
 $ServiceDatabases = @(
 	[pscustomobject]@{ Service = "auth-service"; Database = "taskflow_auth"; Account = "taskflow_auth_app"
-		Password = "AUTH_DB_PASSWORD"; Tables = @("users", "refresh_tokens"); Migrations = @("1", "2", "6") }
+		Password = "AUTH_DB_PASSWORD"; Tables = @("users", "refresh_tokens"); Migrations = @("1", "2", "6"); NewTables = @() }
 	[pscustomobject]@{ Service = "project-service"; Database = "taskflow_project"; Account = "taskflow_project_app"
-		Password = "PROJECT_DB_PASSWORD"; Tables = @("projects", "project_members"); Migrations = @("3") }
+		Password = "PROJECT_DB_PASSWORD"; Tables = @("projects", "project_members"); Migrations = @("3")
+		NewTables = @("project_attachments") }
 	[pscustomobject]@{ Service = "task-service"; Database = "taskflow_task"; Account = "taskflow_task_app"
-		Password = "TASK_DB_PASSWORD"; Tables = @("tasks", "task_comments", "task_history"); Migrations = @("4") }
+		Password = "TASK_DB_PASSWORD"; Tables = @("tasks", "task_comments", "task_history"); Migrations = @("4")
+		NewTables = @("task_dependencies", "task_locks", "recurring_tasks", "task_time_entries", "task_comment_versions"
+			"task_comment_mentions", "task_attachments") }
 	[pscustomobject]@{ Service = "notification-service"; Database = "taskflow_notification"; Account = "taskflow_notification_app"
-		Password = "NOTIFICATION_DB_PASSWORD"; Tables = @("notifications", "notification_mutes"); Migrations = @("5", "7") }
+		Password = "NOTIFICATION_DB_PASSWORD"; Tables = @("notifications", "notification_mutes"); Migrations = @("5", "7")
+		NewTables = @() }
 )
 
 function Read-EnvFile([string]$path) {

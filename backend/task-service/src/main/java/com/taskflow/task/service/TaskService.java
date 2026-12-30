@@ -10,12 +10,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.taskflow.auth.api.UserDirectory;
@@ -42,6 +45,8 @@ import com.taskflow.task.entity.TaskEvent;
 import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
+import com.taskflow.task.repository.TaskDependencyRepository;
+import com.taskflow.task.repository.TaskDependencyRepository.OpenPredecessors;
 import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
 
@@ -51,7 +56,8 @@ import com.taskflow.task.repository.TaskRepository;
  * <li><b>view, comment</b> — anyone who can view the project; others get 404 for the task;</li>
  * <li><b>create, edit, assign, delete</b> — the project's managers (ADMIN, or PROJECT_MANAGER with
  * project role OWNER/MANAGER); other members get 403;</li>
- * <li><b>change status</b> — the project's managers and the task's assignee;</li>
+ * <li><b>change status</b> — the project's managers and the task's assignee, within the workflow rules
+ * ({@link TaskStatus#canBecome}) and not to DONE while the task waits for others;</li>
  * <li>tasks of an archived project are read-only (409).</li>
  * </ul>
  */
@@ -65,16 +71,21 @@ public class TaskService {
 
 	private final TaskRepository tasks;
 	private final TaskEventRepository events;
+	private final TaskDependencyRepository dependencies;
+	private final TaskLocks locks;
 	private final ProjectDirectory projects;
 	private final UserDirectory users;
 	private final ApplicationEventPublisher publisher;
 	private final ProjectCache cache;
 	private final Clock clock;
 
-	public TaskService(TaskRepository tasks, TaskEventRepository events, ProjectDirectory projects, UserDirectory users,
-			ApplicationEventPublisher publisher, ProjectCache cache, Clock clock) {
+	TaskService(TaskRepository tasks, TaskEventRepository events, TaskDependencyRepository dependencies, TaskLocks locks,
+			ProjectDirectory projects, UserDirectory users, ApplicationEventPublisher publisher, ProjectCache cache,
+			Clock clock) {
 		this.tasks = tasks;
 		this.events = events;
+		this.dependencies = dependencies;
+		this.locks = locks;
 		this.projects = projects;
 		this.users = users;
 		this.publisher = publisher;
@@ -84,7 +95,7 @@ public class TaskService {
 
 	/** Filters for {@link #search}. {@code assignee}: "me", "unassigned" or a user ID; null for anyone. */
 	public record TaskFilter(String q, Long projectId, TaskStatus status, TaskPriority priority, String assignee,
-			Instant dueFrom, Instant dueTo, boolean overdue) {
+			Instant dueFrom, Instant dueTo, boolean overdue, boolean open) {
 	}
 
 	/** A task the caller may view, with its project as the caller sees it. */
@@ -102,6 +113,7 @@ public class TaskService {
 		task.setDescription(blankToNull(request.description()));
 		task.setAssigneeUserId(request.assigneeUserId());
 		task.setDueAt(micros(request.dueAt()));
+		task.setEstimatedMinutes(request.estimatedMinutes());
 		tasks.saveAndFlush(task);
 		cache.projectChanged(project.id());
 		record(task, actor, TaskEventType.CREATED, null, null, now);
@@ -138,7 +150,7 @@ public class TaskService {
 		}
 		Page<Task> result = tasks.search(projectIds, PageQuery.likePattern(filter.q()), filter.status(),
 				filter.priority(), assigneeId, unassigned, filter.dueFrom(), filter.dueTo(),
-				filter.overdue() ? now() : null, pageRequest);
+				filter.overdue() ? now() : null, filter.open(), pageRequest);
 		return new PageResponse<>(toResponses(result.getContent(), actor, null), result.getNumber(), result.getSize(),
 				result.getTotalElements(), result.getTotalPages());
 	}
@@ -148,17 +160,21 @@ public class TaskService {
 		return toResponse(load(taskId, actor), actor);
 	}
 
-	/** Full edit (managers only). Each changed field is recorded in the task's history. */
-	@Transactional
+	/** Full edit (managers only). Each changed field is recorded in the task's history. READ_COMMITTED: see {@link TaskLocks}. */
+	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public TaskResponse update(long taskId, UpdateTaskRequest request, CurrentUser actor) {
 		Loaded loaded = load(taskId, actor);
 		requireManager(loaded);
 		requireWritable(loaded);
 		Task task = loaded.task();
+		if (request.version() != null && request.version() != task.getVersion()) {
+			throw new ConflictException("This task was changed by someone else. Reload it and make your changes again.");
+		}
 		Instant now = now();
 		List<String> changes = new ArrayList<>();
 		Long previousAssignee = task.getAssigneeUserId();
 		TaskStatus previousStatus = task.getStatus();
+		TaskPriority previousPriority = task.getPriority();
 
 		String title = request.title().trim();
 		String description = blankToNull(request.description());
@@ -175,6 +191,7 @@ public class TaskService {
 			task.setAssigneeUserId(request.assigneeUserId());
 		}
 		if (request.status() != task.getStatus()) {
+			checkStatusChange(loaded, request.status(), request.overrideDependencies(), actor, now);
 			record(task, actor, TaskEventType.STATUS_CHANGED, task.getStatus().name(), request.status().name(), now);
 			task.setStatus(request.status(), now);
 		}
@@ -182,13 +199,18 @@ public class TaskService {
 			record(task, actor, TaskEventType.PRIORITY_CHANGED, task.getPriority().name(), request.priority().name(),
 					now);
 			task.setPriority(request.priority());
-			changes.add("priority");
 		}
 		Instant dueAt = micros(request.dueAt());
 		if (!Objects.equals(dueAt, task.getDueAt())) {
 			record(task, actor, TaskEventType.DUE_DATE_CHANGED, str(task.getDueAt()), str(dueAt), now);
 			task.setDueAt(dueAt);
 			changes.add("due date");
+		}
+		if (!Objects.equals(request.estimatedMinutes(), task.getEstimatedMinutes())) {
+			record(task, actor, TaskEventType.ESTIMATE_CHANGED, str(task.getEstimatedMinutes()),
+					str(request.estimatedMinutes()), now);
+			task.setEstimatedMinutes(request.estimatedMinutes());
+			changes.add("estimate");
 		}
 		tasks.saveAndFlush(task);
 		cache.projectChanged(task.getProjectId());
@@ -203,24 +225,34 @@ public class TaskService {
 		if (previousStatus != task.getStatus()) {
 			notify(Kind.STATUS_CHANGED, task, actor, null, previousStatus.name(), task.getStatus().name(), List.of());
 		}
-		// A new assignee already hears about the task as a whole.
-		if (!changes.isEmpty() && !reassigned) {
-			notify(Kind.UPDATED, task, actor, null, null, null, changes);
+		if (!reassigned) { // a new assignee already hears about the task as a whole
+			if (previousPriority != task.getPriority()) {
+				notify(Kind.PRIORITY_CHANGED, task, actor, null, previousPriority.name(), task.getPriority().name(), List.of());
+			}
+			if (!changes.isEmpty()) {
+				notify(Kind.UPDATED, task, actor, null, null, null, changes);
+			}
 		}
 		return toResponse(loaded, actor);
 	}
 
-	/** Status only: the project's managers, or the assignee. Setting the current status changes nothing. */
-	@Transactional
-	public TaskResponse changeStatus(long taskId, TaskStatus status, CurrentUser actor) {
+	/**
+	 * Status only: the project's managers, or the assignee. Setting the current status changes nothing.
+	 * READ_COMMITTED: see {@link TaskLocks}.
+	 *
+	 * @param overrideDependencies TRUE = also if the task still waits for others (managers only)
+	 */
+	@Transactional(isolation = Isolation.READ_COMMITTED)
+	public TaskResponse changeStatus(long taskId, TaskStatus status, Boolean overrideDependencies, CurrentUser actor) {
 		Loaded loaded = load(taskId, actor);
 		Task task = loaded.task();
-		if (!loaded.project().canManage() && !Objects.equals(task.getAssigneeUserId(), actor.id())) {
+		if (!isAssigneeOrManager(loaded, actor)) {
 			throw new ForbiddenException("Only the task's assignee or the project's managers can change its status.");
 		}
 		requireWritable(loaded);
 		if (status != task.getStatus()) {
 			Instant now = now();
+			checkStatusChange(loaded, status, overrideDependencies, actor, now);
 			String previous = task.getStatus().name();
 			record(task, actor, TaskEventType.STATUS_CHANGED, previous, status.name(), now);
 			task.setStatus(status, now);
@@ -243,6 +275,31 @@ public class TaskService {
 		cache.projectChanged(loaded.task().getProjectId());
 	}
 
+	/** The workflow rules, and that a task is not done while it waits for others, unless a manager says so. */
+	private void checkStatusChange(Loaded loaded, TaskStatus next, Boolean overrideDependencies, CurrentUser actor,
+			Instant now) {
+		Task task = loaded.task();
+		if (!task.getStatus().canBecome(next)) {
+			throw new ConflictException(next == TaskStatus.DONE ? "A blocked task cannot be done. Unblock it first."
+					: "A finished task cannot be blocked. Reopen it first.");
+		}
+		if (next != TaskStatus.DONE) {
+			return;
+		}
+		locks.dependencies(task.getProjectId()); // nobody adds a dependency between this check and the end
+		List<String> open = dependencies.findOpenPredecessorTitles(task.getId());
+		if (open.isEmpty()) {
+			return;
+		}
+		if (!Boolean.TRUE.equals(overrideDependencies)) {
+			throw new WaitingForTasksException(open);
+		}
+		if (!loaded.project().canManage()) {
+			throw new ForbiddenException("Only the project's managers can finish a task that still waits for others.");
+		}
+		record(task, actor, TaskEventType.DEPENDENCY_OVERRIDDEN, null, shorten(String.join(", ", open)), now);
+	}
+
 	/** The task if the caller may view its project; otherwise 404 for the task (existence is not revealed). */
 	Loaded load(long taskId, CurrentUser actor) {
 		Task task = tasks.findByIdAndDeletedAtIsNull(taskId).orElseThrow(() -> taskNotFound(taskId));
@@ -251,6 +308,10 @@ public class TaskService {
 		} catch (NotFoundException e) {
 			throw taskNotFound(taskId);
 		}
+	}
+
+	static boolean isAssigneeOrManager(Loaded loaded, CurrentUser actor) {
+		return loaded.project().canManage() || Objects.equals(loaded.task().getAssigneeUserId(), actor.id());
 	}
 
 	static void requireManager(Loaded loaded) {
@@ -266,7 +327,7 @@ public class TaskService {
 	}
 
 	/** The assignee, if any, must be an active user who is a member of the task's project. */
-	private void checkAssignee(long projectId, Long assigneeUserId) {
+	void checkAssignee(long projectId, Long assigneeUserId) {
 		if (assigneeUserId == null) {
 			return;
 		}
@@ -283,7 +344,13 @@ public class TaskService {
 				task.getAssigneeUserId(), previousAssignee, task.getReporterUserId(), oldValue, newValue, changes));
 	}
 
-	private void record(Task task, CurrentUser actor, TaskEventType type, String oldValue, String newValue,
+	/** COMMENTED or MENTIONED; {@code mentioned} hear that they are addressed. */
+	void notifyAboutComment(Kind kind, Task task, CurrentUser actor, String text, List<Long> mentioned) {
+		publisher.publishEvent(new TaskNotificationEvent(kind, task.getId(), task.getTitle(), actor.id(),
+				task.getAssigneeUserId(), null, task.getReporterUserId(), null, text, List.of(), mentioned));
+	}
+
+	void record(Task task, CurrentUser actor, TaskEventType type, String oldValue, String newValue,
 			Instant at) {
 		events.save(new TaskEvent(task.getId(), actor.id(), type, oldValue, newValue, at));
 	}
@@ -296,7 +363,7 @@ public class TaskService {
 	 * Batch mapping: one project lookup (unless {@code knownProjects} is given) and one user lookup.
 	 * Every task here belongs to a project the caller may view.
 	 */
-	private List<TaskResponse> toResponses(List<Task> page, CurrentUser actor, Map<Long, ProjectRef> knownProjects) {
+	List<TaskResponse> toResponses(List<Task> page, CurrentUser actor, Map<Long, ProjectRef> knownProjects) {
 		if (page.isEmpty()) {
 			return List.of();
 		}
@@ -310,17 +377,25 @@ public class TaskService {
 			}
 		});
 		Map<Long, UserSummary> people = users.findByIds(userIds);
+		Map<Long, Long> waiting = dependencies.countOpenPredecessors(page.stream().map(Task::getId).toList()).stream()
+				.collect(Collectors.toMap(OpenPredecessors::getTaskId, OpenPredecessors::getTasks));
 		Instant now = now();
 		return page.stream().map(t -> {
 			ProjectRef ref = refs.get(t.getProjectId());
 			boolean writable = !ref.archived();
-			boolean isAssignee = Objects.equals(t.getAssigneeUserId(), actor.id());
+			boolean canChangeStatus = writable && isAssigneeOrManager(new Loaded(t, ref), actor);
 			return new TaskResponse(t.getId(), new ProjectSummary(ref.id(), ref.name()), t.getTitle(),
 					t.getDescription(), t.getStatus(), t.getPriority(), person(t.getAssigneeUserId(), people),
-					person(t.getReporterUserId(), people), t.getDueAt(), t.isOverdue(now), t.getCompletedAt(),
-					t.getCreatedAt(), t.getUpdatedAt(), ref.archived(), writable && ref.canManage(),
-					writable && (ref.canManage() || isAssignee), writable);
+					person(t.getReporterUserId(), people), t.getDueAt(), t.isOverdue(now), t.getEstimatedMinutes(),
+					t.getStatus() == TaskStatus.DONE ? 0 : waiting.getOrDefault(t.getId(), 0L), t.getRecurringTaskId(),
+					t.getCompletedAt(), t.getCreatedAt(), t.getUpdatedAt(), t.getVersion(), ref.archived(),
+					writable && ref.canManage(), canChangeStatus,
+					canChangeStatus ? allowedStatuses(t.getStatus()) : List.of(), writable);
 		}).toList();
+	}
+
+	private static List<TaskStatus> allowedStatuses(TaskStatus current) {
+		return Stream.of(TaskStatus.values()).filter(next -> next != current && current.canBecome(next)).toList();
 	}
 
 	static PersonRef person(Long userId, Map<Long, UserSummary> people) {
@@ -355,8 +430,13 @@ public class TaskService {
 		return Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
 	}
 
-	private static Instant micros(Instant value) {
+	static Instant micros(Instant value) {
 		return value == null ? null : value.truncatedTo(ChronoUnit.MICROS);
+	}
+
+	/** History values hold 255 characters. */
+	static String shorten(String value) {
+		return value.length() <= 255 ? value : value.substring(0, 254) + "…";
 	}
 
 	private static String str(Object value) {

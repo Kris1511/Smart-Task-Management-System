@@ -8,13 +8,13 @@ export function BrandMark({ inverted = false }: { inverted?: boolean }) {
         aria-hidden="true"
         className={
           inverted
-            ? 'flex h-9 w-9 items-center justify-center rounded-xl bg-white text-brand-600'
-            : 'flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500 text-white'
+            ? 'flex h-9 w-9 items-center justify-center rounded-lg bg-white text-black'
+            : 'flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-on-brand'
         }
       >
         <CheckCheck className="h-5 w-5" />
       </span>
-      <span className={inverted ? 'text-lg font-semibold text-white' : 'text-lg font-semibold text-ink'}>{APP_NAME}</span>
+      <span className={inverted ? 'text-xl font-semibold tracking-tight text-white' : 'text-xl font-semibold tracking-tight text-ink'}>{APP_NAME}</span>
     </div>
   )
 }

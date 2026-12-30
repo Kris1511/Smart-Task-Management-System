@@ -14,7 +14,7 @@ public final class NotificationDtos {
 	private NotificationDtos() {
 	}
 
-	/** {@code referenceType} is "TASK" (with the task ID) or null. */
+	/** {@code referenceType} is "TASK" or "PROJECT" (with its ID in {@code referenceId}) or null. */
 	public record NotificationResponse(long id, NotificationType type, String title, String message,
 			String referenceType, Long referenceId, boolean read, Instant createdAt) {
 	}

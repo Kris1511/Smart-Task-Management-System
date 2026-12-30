@@ -1,7 +1,7 @@
 package com.taskflow.notification.service;
 
-import java.time.Clock;
-import java.time.Instant;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -15,7 +15,7 @@ import com.taskflow.auth.api.UserSummary;
 import com.taskflow.notification.api.TaskEventReceiver;
 import com.taskflow.notification.entity.Notification;
 import com.taskflow.notification.entity.NotificationType;
-import com.taskflow.notification.repository.NotificationRepository;
+import com.taskflow.notification.service.NotificationCreator.Content;
 import com.taskflow.task.api.TaskNotificationEvent;
 
 /**
@@ -26,57 +26,59 @@ import com.taskflow.task.api.TaskNotificationEvent;
 @Service
 public class TaskNotificationService implements TaskEventReceiver {
 
-	static final int MAX_MESSAGE = 500;
 	static final int MAX_TITLE_IN_MESSAGE = 120;
 	static final int MAX_COMMENT_EXCERPT = 140;
 
-	private final NotificationRepository notifications;
-	private final NotificationPreferenceService preferences;
+	private final NotificationCreator creator;
 	private final UserDirectory users;
-	private final Clock clock;
 
-	public TaskNotificationService(NotificationRepository notifications, NotificationPreferenceService preferences,
-			UserDirectory users, Clock clock) {
-		this.notifications = notifications;
-		this.preferences = preferences;
+	TaskNotificationService(NotificationCreator creator, UserDirectory users) {
+		this.creator = creator;
 		this.users = users;
-		this.clock = clock;
 	}
 
 	/** Deliberately not one transaction: no database connection is held while the auth service is asked. */
 	@Override
 	public void receive(TaskNotificationEvent event) {
-		Set<Long> recipients = recipients(event);
-		recipients.remove(event.actorUserId());
-		if (recipients.isEmpty()) {
+		Set<Long> mentioned = new LinkedHashSet<>(event.mentionedUserIds() == null ? List.of() : event.mentionedUserIds());
+		Set<Long> others = recipients(event);
+		others.removeAll(mentioned); // the mention says it all
+		mentioned.remove(event.actorUserId());
+		others.remove(event.actorUserId());
+		if (mentioned.isEmpty() && others.isEmpty()) {
 			return;
 		}
-		Set<Long> lookup = new LinkedHashSet<>(recipients);
+		Set<Long> lookup = new HashSet<>(others);
+		lookup.addAll(mentioned);
 		lookup.add(event.actorUserId());
 		Map<Long, UserSummary> people = users.findByIds(lookup);
 		UserSummary actor = people.get(event.actorUserId());
 		String actorName = actor != null ? actor.fullName() : "Someone";
-		Content content = content(event, actorName, quote(event.taskTitle()));
-		String message = truncate(content.message(), MAX_MESSAGE);
-		Set<Long> muted = preferences.usersMuting(content.type(), recipients);
-		Instant now = Instant.now(clock);
+		String task = quote(event.taskTitle());
 
-		List<Notification> created = recipients.stream()
-				.filter(id -> people.containsKey(id) && people.get(id).active() && !muted.contains(id))
-				.map(id -> new Notification(id, content.type(), content.title(), message, Notification.REFERENCE_TASK,
-						event.taskId(), null, now))
-				.toList();
-		notifications.saveAll(created); // one transaction: all recipients or none
+		Map<Content, Set<Long>> recipients = new LinkedHashMap<>();
+		if (!mentioned.isEmpty()) {
+			recipients.put(about(event, NotificationType.TASK_MENTIONED, "You were mentioned",
+					actorName + " mentioned you on " + task + ": " + quote(excerpt(event.newValue()))), mentioned);
+		}
+		if (!others.isEmpty()) {
+			recipients.put(content(event, actorName, task), others);
+		}
+		creator.create(recipients, people);
 	}
 
+	/** Who hears of the event because of their part in the task. */
 	private static Set<Long> recipients(TaskNotificationEvent event) {
 		Set<Long> ids = new LinkedHashSet<>();
 		switch (event.kind()) {
-			case ASSIGNED, UPDATED -> addIfPresent(ids, event.assigneeUserId());
+			case ASSIGNED, UPDATED, PRIORITY_CHANGED -> addIfPresent(ids, event.assigneeUserId());
 			case UNASSIGNED -> addIfPresent(ids, event.previousAssigneeUserId());
 			case STATUS_CHANGED, COMMENTED -> {
 				addIfPresent(ids, event.assigneeUserId());
 				ids.add(event.reporterUserId());
+			}
+			case MENTIONED -> {
+				// Only the people who were added to the comment.
 			}
 		}
 		return ids;
@@ -88,34 +90,38 @@ public class TaskNotificationService implements TaskEventReceiver {
 		}
 	}
 
-	private record Content(NotificationType type, String title, String message) {
-	}
-
 	private static Content content(TaskNotificationEvent event, String actor, String task) {
 		return switch (event.kind()) {
-			case ASSIGNED -> new Content(NotificationType.TASK_ASSIGNED, "Task assigned to you",
+			case ASSIGNED -> about(event, NotificationType.TASK_ASSIGNED, "Task assigned to you",
 					actor + " assigned you " + task + ".");
-			case UNASSIGNED -> new Content(NotificationType.TASK_UNASSIGNED, "Task unassigned",
+			case UNASSIGNED -> about(event, NotificationType.TASK_UNASSIGNED, "Task unassigned",
 					actor + " removed you from " + task + ".");
-			case STATUS_CHANGED -> new Content(NotificationType.TASK_STATUS_CHANGED, "Task status changed",
-					actor + " moved " + task + " from " + statusLabel(event.oldValue()) + " to "
-							+ statusLabel(event.newValue()) + ".");
-			case UPDATED -> new Content(NotificationType.TASK_UPDATED, "Task updated",
+			case STATUS_CHANGED -> about(event, NotificationType.TASK_STATUS_CHANGED, "Task status changed",
+					actor + " moved " + task + " from " + label(event.oldValue()) + " to " + label(event.newValue()) + ".");
+			case PRIORITY_CHANGED -> about(event, NotificationType.TASK_PRIORITY_CHANGED, "Task priority changed",
+					actor + " changed the priority of " + task + " from " + label(event.oldValue()) + " to "
+							+ label(event.newValue()) + ".");
+			case UPDATED -> about(event, NotificationType.TASK_UPDATED, "Task updated",
 					actor + " changed the " + joinChanges(event.changes()) + " of " + task + ".");
-			case COMMENTED -> new Content(NotificationType.TASK_COMMENTED, "New comment",
+			case COMMENTED -> about(event, NotificationType.TASK_COMMENTED, "New comment",
 					actor + " commented on " + task + ": " + quote(excerpt(event.newValue())));
+			case MENTIONED -> throw new IllegalArgumentException("Has no recipients besides the people mentioned");
 		};
 	}
 
-	/** "TODO" → "To do", "IN_PROGRESS" → "In progress". */
-	static String statusLabel(String status) {
-		if (status == null || status.isBlank()) {
+	private static Content about(TaskNotificationEvent event, NotificationType type, String title, String message) {
+		return new Content(type, title, message, Notification.REFERENCE_TASK, event.taskId());
+	}
+
+	/** Name of a status or priority: "TODO" → "To do", "IN_PROGRESS" → "In progress". */
+	static String label(String name) {
+		if (name == null || name.isBlank()) {
 			return "unknown";
 		}
-		if ("TODO".equals(status)) {
+		if ("TODO".equals(name)) {
 			return "To do";
 		}
-		String words = status.toLowerCase(Locale.ROOT).replace('_', ' ');
+		String words = name.toLowerCase(Locale.ROOT).replace('_', ' ');
 		return Character.toUpperCase(words.charAt(0)) + words.substring(1);
 	}
 
@@ -129,7 +135,7 @@ public class TaskNotificationService implements TaskEventReceiver {
 		return String.join(", ", changes.subList(0, changes.size() - 1)) + " and " + changes.get(changes.size() - 1);
 	}
 
-	private static String quote(String text) {
+	static String quote(String text) {
 		return "“" + truncate(text == null ? "" : text, MAX_TITLE_IN_MESSAGE) + "”";
 	}
 

@@ -6,7 +6,7 @@ spring:
   application:
     name: task-service
   config:
-    import: classpath:taskflow-defaults.yml, classpath:taskflow-cache-defaults.yml
+    import: classpath:taskflow-defaults.yml, classpath:taskflow-cache-defaults.yml, classpath:taskflow-files-defaults.yml
 
 server:
   port: ${TASK_SERVICE_PORT:8083}
@@ -17,3 +17,7 @@ taskflow:
       auth: ${AUTH_SERVICE_URL:http://localhost:8081}
       project: ${PROJECT_SERVICE_URL:http://localhost:8082}
       notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+  recurring-tasks:
+    enabled: true
+    initial-delay: 30s
+    interval: 1m                   # how late a recurring task can be created

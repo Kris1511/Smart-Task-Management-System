@@ -14,7 +14,7 @@ import {
   updateTask,
 } from '../../api/tasks'
 import type { TaskEvent } from '../../api/types'
-import { testProject, testTask } from '../../test/fixtures'
+import { testComment, testProject, testTask } from '../../test/fixtures'
 import { renderApp } from '../../test/renderApp'
 
 vi.mock('../../api/projects', () => ({ listProjects: vi.fn(), listProjectMembers: vi.fn() }))
@@ -36,6 +36,8 @@ const TASK = testTask(7, {
   priority: 'HIGH',
   assignee: { id: 3, fullName: 'Nila Employee' },
   dueAt: '2027-01-15T18:29:59Z',
+  estimatedMinutes: 100,
+  version: 4,
 })
 const HISTORY: TaskEvent[] = [
   { id: 1, type: 'CREATED', actor: { id: 2, fullName: 'Test Manager' }, oldValue: null, newValue: null, createdAt: '2026-12-01T09:00:00Z' },
@@ -46,9 +48,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getTask).mockResolvedValue(TASK)
   vi.mocked(listTaskComments).mockResolvedValue([
-    { id: 1, author: { id: 3, fullName: 'Nila Employee' }, body: 'Started on the form', createdAt: '2026-12-02T10:00:00Z' },
+    testComment(1, { author: { id: 3, fullName: 'Nila Employee' }, body: 'Started on the form' }),
   ])
   vi.mocked(listTaskHistory).mockResolvedValue(HISTORY)
+  vi.mocked(listProjectMembers).mockResolvedValue([])
   vi.mocked(listTasks).mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
 })
 
@@ -101,7 +104,7 @@ describe('TaskDetailPage', () => {
   })
 
   it('posts a comment and checks for an empty one first', async () => {
-    vi.mocked(addTaskComment).mockResolvedValue({ id: 2, author: { id: 3, fullName: 'Test Employee' }, body: 'Done soon', createdAt: '2026-12-03T10:00:00Z' })
+    vi.mocked(addTaskComment).mockResolvedValue(testComment(2, { body: 'Done soon' }))
     renderApp('/tasks/7', 'EMPLOYEE')
     const box = await screen.findByRole('textbox', { name: /add a comment/i })
 
@@ -142,9 +145,47 @@ describe('TaskDetailPage', () => {
         status: 'IN_PROGRESS',
         priority: 'HIGH',
         dueAt: new Date(dueDay.getFullYear(), dueDay.getMonth(), dueDay.getDate(), 23, 59, 59).toISOString(),
+        // Shown as 1.67 hours, and still the same 100 minutes afterwards.
+        estimatedMinutes: 100,
+        version: 4,
       }),
     )
     expect(await screen.findByText('Task details were saved.')).toBeInTheDocument()
+  })
+
+  it('keeps the form open when someone else changed the task meanwhile', async () => {
+    vi.mocked(listProjects).mockResolvedValue({ content: [testProject(1)], page: 0, size: 100, totalElements: 1, totalPages: 1 })
+    vi.mocked(listProjectMembers).mockResolvedValue([])
+    vi.mocked(updateTask).mockRejectedValue(
+      new ApiError(409, 'CONFLICT', 'This task was changed by someone else. Reload it and make your changes again.'),
+    )
+    renderApp('/tasks/7', 'PROJECT_MANAGER')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit task' })
+    await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('changed by someone else')
+  })
+
+  it('asks a manager before completing a task in the form that still waits for others', async () => {
+    vi.mocked(listProjects).mockResolvedValue({ content: [testProject(1)], page: 0, size: 100, totalElements: 1, totalPages: 1 })
+    vi.mocked(listProjectMembers).mockResolvedValue([])
+    vi.mocked(updateTask)
+      .mockReset()
+      .mockRejectedValueOnce(new ApiError(409, 'WAITING_FOR_TASKS', 'This task cannot be done yet: it waits for “Design”.'))
+      .mockResolvedValueOnce({ ...TASK, status: 'DONE' })
+    renderApp('/tasks/7', 'PROJECT_MANAGER')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit task' })
+    await userEvent.selectOptions(within(form).getByRole('combobox', { name: /status/i }), 'DONE')
+    await userEvent.click(within(form).getByRole('button', { name: /save changes/i }))
+
+    const question = await screen.findByRole('dialog', { name: 'Complete it anyway?' })
+    expect(question).toHaveTextContent('it waits for “Design”')
+    expect(vi.mocked(updateTask).mock.lastCall?.[1].overrideDependencies).toBeUndefined()
+    await userEvent.click(within(question).getByRole('button', { name: 'Complete anyway' }))
+
+    expect(await screen.findByText('Task details were saved.')).toBeInTheDocument()
+    expect(vi.mocked(updateTask).mock.lastCall?.[1]).toMatchObject({ status: 'DONE', version: 4, overrideDependencies: true })
   })
 
   it('deletes the task after confirmation and returns to the list', async () => {

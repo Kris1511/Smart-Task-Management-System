@@ -21,6 +21,7 @@ import com.taskflow.auth.api.UserSummary;
 import com.taskflow.common.cache.CacheProperties;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.error.Exceptions.BadRequestException;
+import com.taskflow.common.error.Exceptions.ConflictException;
 import com.taskflow.common.error.Exceptions.ForbiddenException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.Role;
@@ -112,6 +113,9 @@ public class ProjectService {
 		Access granted = access.manage(projectId, actor, false);
 		checkDates(request.startDate(), request.endDate());
 		Project project = granted.project();
+		if (request.version() != null && request.version() != project.getVersion()) {
+			throw new ConflictException("This project was changed by someone else. Reload it and make your changes again.");
+		}
 		project.setName(request.name().trim());
 		project.setDescription(blankToNull(request.description()));
 		project.setStatus(request.status());
@@ -180,7 +184,7 @@ public class ProjectService {
 			return new ProjectResponse(p.getId(), p.getName(), p.getDescription(), p.getStatus(), p.getStartDate(),
 					p.getEndDate(),
 					new PersonRef(p.getOwnerUserId(), d.ownerName()), d.memberCount(), myRole, ProjectAccess.canManage(actor, myRole), p.isArchived(),
-					p.getDeletedAt(), p.getCreatedAt(), p.getUpdatedAt());
+					p.getDeletedAt(), p.getCreatedAt(), p.getUpdatedAt(), p.getVersion());
 		}).toList();
 	}
 

@@ -1,18 +1,25 @@
 package com.taskflow.task.dto;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /** Request/response contracts for the task module. Entities never leave the module. */
 public final class TaskDtos {
+
+	/** 1000 hours. */
+	public static final int MAX_ESTIMATE_MINUTES = 60_000;
 
 	private TaskDtos() {
 	}
@@ -28,23 +35,42 @@ public final class TaskDtos {
 			Long assigneeUserId,
 			TaskStatus status,
 			TaskPriority priority,
-			Instant dueAt) {
+			Instant dueAt,
+			@Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes) {
 	}
 
-	/** Full replacement of the editable fields; null assignee, description or due date clears it. */
+	/**
+	 * Full replacement of the editable fields; null assignee, description, due date or estimate clears it.
+	 *
+	 * @param version the version the caller was looking at; if somebody changed the task since, the answer is 409. Null
+	 * = do not check
+	 * @param overrideDependencies managers only: DONE although the task still waits for others
+	 */
 	public record UpdateTaskRequest(
 			@NotBlank @Size(max = 200) String title,
 			@Size(max = 5000) String description,
 			Long assigneeUserId,
 			@NotNull TaskStatus status,
 			@NotNull TaskPriority priority,
-			Instant dueAt) {
+			Instant dueAt,
+			@Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes,
+			Long version,
+			Boolean overrideDependencies) {
 	}
 
-	public record UpdateStatusRequest(@NotNull TaskStatus status) {
+	/** {@code overrideDependencies}: managers only, DONE although the task still waits for others. */
+	public record UpdateStatusRequest(@NotNull TaskStatus status, Boolean overrideDependencies) {
 	}
 
-	public record AddCommentRequest(@NotBlank @Size(max = 2000) String body) {
+	/** Gives the tasks to one person. */
+	public record ReassignRequest(@NotEmpty @Size(max = 50) List<@NotNull Long> taskIds, @NotNull Long assigneeUserId) {
+	}
+
+	public record AddDependencyRequest(@NotNull Long predecessorTaskId) {
+	}
+
+	/** To add a comment, and to change its text. */
+	public record CommentRequest(@NotBlank @Size(max = 2000) String body) {
 	}
 
 	public record PersonRef(long id, String fullName) {
@@ -56,6 +82,10 @@ public final class TaskDtos {
 	/**
 	 * A task as seen by the caller. The {@code can*} flags say what the caller may do; the server checks
 	 * the same rules on every write.
+	 *
+	 * @param openDependencies unfinished tasks this one waits for; 0 once it is done itself
+	 * @param recurringTaskId the recurring rule that created the task, or null
+	 * @param allowedStatuses what the caller may change the status to; empty if they may not change it
 	 */
 	public record TaskResponse(
 			long id,
@@ -68,16 +98,42 @@ public final class TaskDtos {
 			PersonRef reporter,
 			Instant dueAt,
 			boolean overdue,
+			Integer estimatedMinutes,
+			long openDependencies,
+			Long recurringTaskId,
 			Instant completedAt,
 			Instant createdAt,
 			Instant updatedAt,
+			long version,
 			boolean projectArchived,
 			boolean canEdit,
 			boolean canChangeStatus,
+			List<TaskStatus> allowedStatuses,
 			boolean canComment) {
 	}
 
-	public record CommentResponse(long id, PersonRef author, String body, Instant createdAt) {
+	/** Another task of the same project, as shown in a list of dependencies. */
+	public record TaskLink(long id, String title, TaskStatus status, PersonRef assignee, Instant dueAt) {
+	}
+
+	/** {@code waitsFor}: must be done first. {@code neededBy}: wait for this one. */
+	public record TaskDependencies(List<TaskLink> waitsFor, List<TaskLink> neededBy) {
+	}
+
+	/**
+	 * @param editedAt when the present text was written, if it is not the first one; the earlier ones can be asked for
+	 * @param mentions the people addressed with @
+	 */
+	public record CommentResponse(long id, PersonRef author, String body, Instant createdAt, Instant editedAt,
+			List<Mention> mentions, boolean canEdit, boolean canDelete) {
+	}
+
+	/** {@code name} is what stands after the @ in the comment. */
+	public record Mention(long userId, String name) {
+	}
+
+	/** A text the comment had before. */
+	public record CommentVersion(String body, Instant writtenAt) {
 	}
 
 	/**

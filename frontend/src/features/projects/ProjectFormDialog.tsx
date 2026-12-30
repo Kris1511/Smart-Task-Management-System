@@ -15,6 +15,8 @@ import { useCreateProject, useUpdateProject } from './queries'
 export function ProjectFormDialog({ project, onClose, onSaved }: { project?: Project; onClose: () => void; onSaved: (project: Project) => void }) {
   const create = useCreateProject()
   const update = useUpdateProject()
+  // The version the form was opened with, even if the page behind it is reloaded meanwhile.
+  const [version] = useState(project?.version ?? 0)
   const saving = create.isPending || update.isPending
   const [values, setValues] = useState<ProjectFormValues>({
     name: project?.name ?? '',
@@ -39,7 +41,7 @@ export function ProjectFormDialog({ project, onClose, onSaved }: { project?: Pro
     if (Object.keys(validation).length > 0) return
     const input = toProjectInput(values)
     try {
-      onSaved(project ? await update.mutateAsync({ id: project.id, input }) : await create.mutateAsync(input))
+      onSaved(project ? await update.mutateAsync({ id: project.id, input: { ...input, version } }) : await create.mutateAsync(input))
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
         setErrors(error.fieldErrors as ProjectFormErrors)

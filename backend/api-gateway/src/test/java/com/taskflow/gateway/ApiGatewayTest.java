@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -116,6 +117,21 @@ class ApiGatewayTest {
 		assertThat(received.method()).isEqualTo(method);
 		assertThat(received.uri()).isEqualTo(path);
 		SERVICES.forEach((name, stub) -> assertThat(stub.received()).as(name).hasSize(name.equals(owner) ? 1 : 0));
+	}
+
+	/** The gateway does not take uploads apart: the service gets the very same bytes, and more than Spring's usual 1 MB. */
+	@ParameterizedTest
+	@CsvSource({ "POST, /api/tasks/12/attachments, task", "PUT, /api/projects/3/attachments/9, project" })
+	void uploadsPassUnchanged(String method, String path, String owner) throws Exception {
+		String body = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Größe.pdf\"\r\n\r\n%PDF-"
+				+ "x".repeat(3_000_000) + "\r\n--b--\r\n";
+		assertThat(send(request(path).header("Content-Type", "multipart/form-data; boundary=b")
+				.method(method, BodyPublishers.ofString(body))).statusCode()).isEqualTo(200);
+		Received received = service(owner).only();
+		assertThat(received.body().equals(body)).isTrue();
+		MediaType type = MediaType.parseMediaType(received.headers().getFirst("Content-Type"));
+		assertThat(type.isCompatibleWith(MediaType.MULTIPART_FORM_DATA)).isTrue();
+		assertThat(type.getParameter("boundary")).isEqualTo("b");
 	}
 
 	@ParameterizedTest

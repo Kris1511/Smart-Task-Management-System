@@ -7,6 +7,7 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  markNotificationUnread,
 } from '../../api/notifications'
 import type { AppNotification, Page } from '../../api/types'
 import { renderApp } from '../../test/renderApp'
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.mocked(listNotifications).mockReset()
   vi.mocked(getUnreadNotificationCount).mockReset().mockResolvedValue(1)
   vi.mocked(markNotificationRead).mockReset()
+  vi.mocked(markNotificationUnread).mockReset()
   vi.mocked(markAllNotificationsRead).mockReset()
 })
 
@@ -77,6 +79,17 @@ describe('NotificationsPage', () => {
 
     expect(markNotificationRead).toHaveBeenCalledWith(1)
     await waitFor(() => expect(screen.queryByText('(unread)')).not.toBeInTheDocument())
+  })
+
+  it('marks one as unread again, to come back to it later', async () => {
+    vi.mocked(listNotifications).mockResolvedValueOnce(page([notification(1, { read: true })])).mockResolvedValue(page([notification(1)]))
+    vi.mocked(markNotificationUnread).mockResolvedValue(notification(1))
+    renderApp('/notifications', 'EMPLOYEE')
+
+    await userEvent.click(await screen.findByRole('button', { name: /mark as unread: test manager assigned you/i }))
+
+    expect(markNotificationUnread).toHaveBeenCalledWith(1)
+    expect(await screen.findByText('(unread)')).toBeInTheDocument()
   })
 
   it('opening the task marks the notification read', async () => {

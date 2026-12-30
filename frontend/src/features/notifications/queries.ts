@@ -5,16 +5,22 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  markNotificationUnread,
   updateNotificationPreferences,
   type NotificationQuery,
 } from '../../api/notifications'
 import type { NotificationPreference } from '../../api/types'
+import { useLiveConnected } from './liveStatus'
 
 /** Every notification query (lists and the unread count) lives under this key. */
 export const notificationsKey = ['notifications'] as const
 
-/** How often the header badge checks for new notifications while the tab is visible. */
+export const unreadCountKey = [...notificationsKey, 'unread-count'] as const
+
+/** How often the header badge asks for new notifications while the tab is visible and nothing arrives by itself. */
 export const UNREAD_POLL_MS = 60_000
+/** With a live connection this is only a safety net. */
+const UNREAD_POLL_WHEN_LIVE_MS = 10 * 60_000
 
 export function useNotifications(query: NotificationQuery) {
   return useQuery({
@@ -25,10 +31,11 @@ export function useNotifications(query: NotificationQuery) {
 }
 
 export function useUnreadNotificationCount() {
+  const live = useLiveConnected()
   return useQuery({
-    queryKey: [...notificationsKey, 'unread-count'],
+    queryKey: unreadCountKey,
     queryFn: getUnreadNotificationCount,
-    refetchInterval: UNREAD_POLL_MS,
+    refetchInterval: live ? UNREAD_POLL_WHEN_LIVE_MS : UNREAD_POLL_MS,
     refetchIntervalInBackground: false,
   })
 }
@@ -42,6 +49,7 @@ function useNotificationMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TR
 }
 
 export const useMarkNotificationRead = () => useNotificationMutation((id: number) => markNotificationRead(id))
+export const useMarkNotificationUnread = () => useNotificationMutation((id: number) => markNotificationUnread(id))
 export const useMarkAllNotificationsRead = () => useNotificationMutation(() => markAllNotificationsRead())
 
 const preferencesKey = [...notificationsKey, 'preferences'] as const

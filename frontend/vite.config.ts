@@ -16,6 +16,9 @@ export default defineConfig({
         // `vite preview` uses the same rule; the end-to-end tests point it at their own gateway.
         target: process.env.API_PROXY_TARGET ?? 'http://localhost:8080',
         changeOrigin: true,
+        // Live notifications. The gateway then sees its own origin, as it does behind Nginx.
+        ws: true,
+        rewriteWsOrigin: true,
       },
     },
   },

@@ -9,7 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 
 import com.taskflow.common.error.Exceptions.ServiceUnavailableException;
 
-/** Runs the due-soon check periodically. Off when {@code taskflow.notifications.due-soon.enabled=false} (tests). */
+/** Runs the due-soon and overdue checks periodically. Off when {@code taskflow.notifications.due-soon.enabled=false} (tests). */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @ConditionalOnProperty(name = "taskflow.notifications.due-soon.enabled", havingValue = "true", matchIfMissing = true)
@@ -28,10 +28,11 @@ public class DueSoonReminderScheduler {
 	public void run() {
 		try {
 			reminders.sendDueSoonReminders();
+			reminders.sendOverdueNotices();
 		} catch (ServiceUnavailableException e) {
-			log.warn("Due-soon reminders skipped: the task or auth service is unavailable. The next run tries again.");
+			log.warn("Due-soon and overdue notifications skipped: the task or auth service is unavailable. The next run tries again.");
 		} catch (RuntimeException e) {
-			log.warn("Due-soon reminder run failed", e);
+			log.warn("Due-soon and overdue run failed", e);
 		}
 	}
 }

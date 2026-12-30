@@ -1,4 +1,5 @@
 import type { TaskInput, TaskPriority, TaskStatus } from '../../api/types'
+import { hoursTextToMinutes, validateHours } from '../../utils/duration'
 import { dueDateToInstant } from '../../utils/format'
 
 export interface TaskFormValues {
@@ -12,6 +13,8 @@ export interface TaskFormValues {
   priority: TaskPriority
   /** Calendar day `YYYY-MM-DD`, or ''. */
   dueDate: string
+  /** Hours as typed, e.g. "1.5", or ''. */
+  estimate: string
 }
 
 export type TaskFormErrors = Partial<Record<keyof TaskFormValues, string>>
@@ -24,6 +27,8 @@ export function validateTask(values: TaskFormValues, creating: boolean): TaskFor
   if (!title) errors.title = 'Title is required.'
   else if (title.length > 200) errors.title = 'Title must be at most 200 characters.'
   if (values.description.trim().length > 5000) errors.description = 'Description must be at most 5000 characters.'
+  const estimate = validateHours(values.estimate)
+  if (estimate) errors.estimate = estimate
   return errors
 }
 
@@ -35,5 +40,6 @@ export function toTaskInput(values: TaskFormValues): TaskInput {
     status: values.status,
     priority: values.priority,
     dueAt: values.dueDate ? dueDateToInstant(values.dueDate) : null,
+    estimatedMinutes: hoursTextToMinutes(values.estimate),
   }
 }

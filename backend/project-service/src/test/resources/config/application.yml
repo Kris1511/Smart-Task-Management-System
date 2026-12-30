@@ -9,6 +9,8 @@ spring:
       timeout: 10s
 
 taskflow:
+  files:
+    directory: target/test-files
   security:
     jwt:
       secret: VEVTVC1PTkxZIHNpZ25pbmcga2V5IC0gbmV2ZXIgdXNlZCBvdXRzaWRlIHRoZSB0ZXN0IHN1aXRl  # base64 of 'TEST-ONLY signing key - never used outside the test suite'

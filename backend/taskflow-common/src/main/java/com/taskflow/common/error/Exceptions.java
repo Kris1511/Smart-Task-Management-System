@@ -59,6 +59,14 @@ public final class Exceptions {
 		}
 	}
 
+	/** 507 — the disk for uploaded files is nearly full. */
+	public static class InsufficientStorageException extends ApiException {
+		public InsufficientStorageException() {
+			super(HttpStatus.INSUFFICIENT_STORAGE, "INSUFFICIENT_STORAGE",
+					"There is no space for more files at the moment. Please tell an administrator.");
+		}
+	}
+
 	/**
 	 * 503 — another TaskFlow service this request needs did not answer (down, timed out or failing).
 	 * Nothing was changed by the failed call's caller; the client may retry later.

@@ -6,6 +6,9 @@ spring:
     name: api-gateway
   config:
     import: classpath:taskflow-web-defaults.yml
+  servlet:
+    multipart:
+      enabled: false               # uploads go through unread; the services take them apart and check them
   web:
     resources:
       add-mappings: false          # serves no files
@@ -13,8 +16,10 @@ spring:
     gateway:
       server:
         webmvc:
-          websocket:
-            enabled: false
+          websocket:               # live notifications
+            allowed-origins: ${taskflow.gateway.cors-allowed-origins}   # besides the page's own origin
+            connect-timeout: ${taskflow.gateway.connect-timeout:2s}
+            max-message-size: 16KB
 
 server:
   port: ${GATEWAY_PORT:8080}

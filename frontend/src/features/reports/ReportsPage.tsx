@@ -15,6 +15,7 @@ import { PeriodTotals } from '../analytics/PeriodTotals'
 import { ProjectProgressTable } from '../analytics/ProjectProgressTable'
 import { useProjectReport } from '../analytics/queries'
 import { usePeriodFilters } from '../analytics/usePeriodFilters'
+import { TimeReportCard } from '../time/TimeReportCard'
 
 const DOWNLOADS: { kind: ReportDownload; label: string; description: string }[] = [
   {
@@ -63,6 +64,8 @@ export function ReportsPage() {
       ) : (
         <ReportPreview data={report.data} dimmed={report.isPlaceholderData} busy={report.isFetching} />
       )}
+
+      {filters.query && <TimeReportCard query={filters.query} />}
     </div>
   )
 }
@@ -134,7 +137,7 @@ function ReportPreview({ data, dimmed, busy }: { data: ProjectReport; dimmed: bo
   }
   return (
     <div className={cn('flex flex-col gap-4 transition-opacity', dimmed && 'opacity-60')} aria-busy={busy || undefined}>
-      <Card aria-label="Report totals">
+      <Card tone="dark" aria-label="Report totals">
         <PeriodTotals totals={data.totals} label="Report totals" />
       </Card>
       <Card aria-labelledby="summary-title">

@@ -1,4 +1,19 @@
-import { AtSign, Bell, CalendarClock, CheckCheck, MessageSquare, PencilLine, RefreshCw, UserMinus, UserPlus } from 'lucide-react'
+import {
+  AlarmClock,
+  AtSign,
+  Bell,
+  CalendarClock,
+  CheckCheck,
+  Flag,
+  FolderKanban,
+  FolderMinus,
+  FolderPlus,
+  MessageSquare,
+  PencilLine,
+  RefreshCw,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
@@ -10,9 +25,11 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
 import { cn } from '../../utils/cn'
 import { formatDateTime, formatRelativeTime } from '../../utils/format'
+import { notificationTarget } from './notificationTarget'
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
+  useMarkNotificationUnread,
   useNotifications,
   useUnreadNotificationCount,
 } from './queries'
@@ -23,9 +40,15 @@ const TYPE_ICONS: Record<NotificationType, ReactNode> = {
   TASK_ASSIGNED: <UserPlus className="h-4 w-4" />,
   TASK_UNASSIGNED: <UserMinus className="h-4 w-4" />,
   TASK_STATUS_CHANGED: <RefreshCw className="h-4 w-4" />,
+  TASK_PRIORITY_CHANGED: <Flag className="h-4 w-4" />,
   TASK_UPDATED: <PencilLine className="h-4 w-4" />,
   TASK_COMMENTED: <MessageSquare className="h-4 w-4" />,
+  TASK_MENTIONED: <AtSign className="h-4 w-4" />,
   TASK_DUE_SOON: <CalendarClock className="h-4 w-4" />,
+  TASK_OVERDUE: <AlarmClock className="h-4 w-4" />,
+  PROJECT_MEMBER_ADDED: <FolderPlus className="h-4 w-4" />,
+  PROJECT_MEMBER_REMOVED: <FolderMinus className="h-4 w-4" />,
+  PROJECT_ROLE_CHANGED: <FolderKanban className="h-4 w-4" />,
 }
 
 export function NotificationsPage() {
@@ -36,6 +59,7 @@ export function NotificationsPage() {
   const list = useNotifications({ unread: unreadOnly, page, size: PAGE_SIZE })
   const unreadCount = useUnreadNotificationCount()
   const markRead = useMarkNotificationRead()
+  const markUnread = useMarkNotificationUnread()
   const markAll = useMarkAllNotificationsRead()
 
   const show = (next: { unread?: boolean; page?: number }) => {
@@ -46,13 +70,13 @@ export function NotificationsPage() {
   }
 
   const unread = unreadCount.data ?? 0
-  const actionError = markAll.error ?? markRead.error
+  const actionError = markAll.error ?? markRead.error ?? markUnread.error
 
   return (
     <>
       <PageHeader
         title="Notifications"
-        description="Assignments, status changes, comments and due dates on your tasks."
+        description="What happens to your tasks and projects: assignments, changes, comments, mentions and due dates."
         actions={
           <Button
             variant="secondary"
@@ -68,7 +92,7 @@ export function NotificationsPage() {
 
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label="Show" className="flex gap-1 rounded-lg border border-line p-1">
+          <div role="group" aria-label="Show" className="flex gap-1 rounded-full bg-canvas p-1">
             <FilterButton active={!unreadOnly} onClick={() => show({ unread: false, page: 0 })}>
               All
             </FilterButton>
@@ -99,14 +123,20 @@ export function NotificationsPage() {
             description={
               unreadOnly
                 ? "You're all caught up."
-                : "You'll be told here when someone assigns you a task, changes or comments on your tasks, or a task is due soon."
+                : "You'll be told here when someone assigns you a task, changes your tasks, writes to you, or adds you to a project."
             }
           />
         ) : (
           <div aria-busy={list.isFetching || undefined} className={list.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
             <ul className="divide-y divide-line" aria-label="Notifications">
               {list.data.content.map((n) => (
-                <NotificationItem key={n.id} notification={n} onRead={() => markRead.mutate(n.id)} busy={markRead.isPending} />
+                <NotificationItem
+                  key={n.id}
+                  notification={n}
+                  onRead={() => markRead.mutate(n.id)}
+                  onUnread={() => markUnread.mutate(n.id)}
+                  busy={markRead.isPending || markUnread.isPending}
+                />
               ))}
             </ul>
             <Pagination
@@ -130,8 +160,8 @@ function FilterButton({ active, onClick, children }: { active: boolean; onClick:
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        'rounded-md px-3 py-1.5 text-sm font-medium',
-        active ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-page hover:text-ink',
+        'rounded-full px-4 py-1.5 text-sm font-medium transition-colors duration-200',
+        active ? 'bg-brand-500 text-on-brand' : 'text-ink-muted hover:bg-page hover:text-ink',
       )}
     >
       {children}
@@ -139,8 +169,15 @@ function FilterButton({ active, onClick, children }: { active: boolean; onClick:
   )
 }
 
-function NotificationItem({ notification: n, onRead, busy }: { notification: AppNotification; onRead: () => void; busy: boolean }) {
-  const target = n.referenceType === 'TASK' && n.referenceId !== null ? `/tasks/${n.referenceId}` : null
+interface NotificationItemProps {
+  notification: AppNotification
+  onRead: () => void
+  onUnread: () => void
+  busy: boolean
+}
+
+function NotificationItem({ notification: n, onRead, onUnread, busy }: NotificationItemProps) {
+  const target = notificationTarget(n)
   return (
     <li className="flex gap-3 py-4">
       <span
@@ -150,7 +187,7 @@ function NotificationItem({ notification: n, onRead, busy }: { notification: App
           n.read ? 'bg-page text-ink-muted' : 'bg-brand-50 text-brand-600',
         )}
       >
-        {TYPE_ICONS[n.type] ?? <AtSign className="h-4 w-4" />}
+        {TYPE_ICONS[n.type] ?? <Bell className="h-4 w-4" />}
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-sm">
@@ -165,29 +202,27 @@ function NotificationItem({ notification: n, onRead, busy }: { notification: App
           </time>
           {target && (
             <Link
-              to={target}
+              to={target.to}
               onClick={() => {
                 if (!n.read) onRead()
               }}
               className="font-medium text-brand-600 hover:underline"
             >
-              Open task
+              {target.label}
             </Link>
           )}
         </p>
       </div>
-      {!n.read && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          disabled={busy}
-          onClick={onRead}
-          aria-label={`Mark as read: ${n.message}`}
-        >
-          Mark as read
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-start"
+        disabled={busy}
+        onClick={n.read ? onUnread : onRead}
+        aria-label={`Mark as ${n.read ? 'unread' : 'read'}: ${n.message}`}
+      >
+        Mark as {n.read ? 'unread' : 'read'}
+      </Button>
     </li>
   )
 }

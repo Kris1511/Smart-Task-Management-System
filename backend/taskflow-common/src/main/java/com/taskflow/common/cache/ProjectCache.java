@@ -65,11 +65,17 @@ public class ProjectCache {
 
 	private final StringRedisTemplate redis;
 	private final JsonMapper json;
+	private final List<ProjectChangeListener> listeners;
 	private final AtomicBoolean unavailable = new AtomicBoolean();
 
 	public ProjectCache(StringRedisTemplate redis, JsonMapper json) {
+		this(redis, json, List.of());
+	}
+
+	public ProjectCache(StringRedisTemplate redis, JsonMapper json, List<ProjectChangeListener> listeners) {
 		this.redis = redis;
 		this.json = json;
+		this.listeners = List.copyOf(listeners);
 	}
 
 	/** What is stored: the value and the state it belongs to. */
@@ -148,15 +154,21 @@ public class ProjectCache {
 	/** Call for every change to a project, its members or its tasks. Inside a transaction it acts after the commit. */
 	public void projectChanged(long projectId) {
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-			setMark(projectId);
+			changeIsCommitted(projectId);
 			return;
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
-				setMark(projectId);
+				changeIsCommitted(projectId);
 			}
 		});
+	}
+
+	/** The mark first: whoever is told loads the figures again and must not get an old copy. */
+	private void changeIsCommitted(long projectId) {
+		setMark(projectId);
+		listeners.forEach(listener -> listener.projectChanged(projectId));
 	}
 
 	private void setMark(long projectId) {

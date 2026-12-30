@@ -11,7 +11,8 @@
     taskflow_notification  notifications, notification_mutes
 
   IDs, passwords and sign-in sessions stay valid. Each database also gets its own part of the migration history, so the
-  services continue from there. Afterwards every table is compared with the original (row count and checksum).
+  services continue from there and add the tables of newer versions themselves. Afterwards every copied table is compared
+  with the original (row count and checksum).
 
   Run it once, after provision-service-databases.ps1 and BEFORE the services start for the first time: auth-service
   creates a first administrator in an empty database. The application and the services must be stopped.
@@ -67,7 +68,7 @@ if ($connected.Count -gt 0) {
 
 $filled = @()
 foreach ($target in $ServiceDatabases) {
-	foreach ($table in $target.Tables) {
+	foreach ($table in $target.Tables + $target.NewTables) {
 		$name = "$($target.Database).$table"
 		if ($existing -contains $name) {
 			$rows = [long](Invoke-MySql $mysql "SELECT COUNT(*) FROM $name;")
@@ -84,8 +85,14 @@ if ($filled.Count -gt 0 -and -not $Replace) {
 foreach ($target in $ServiceDatabases) {
 	$db = $target.Database
 	$versions = "'" + ($target.Migrations -join "','") + "'"
+	# Only -Replace can meet them with data in them. They must go: with the copied history the service creates them again.
+	$drop = ($target.NewTables | ForEach-Object { "DROP TABLE IF EXISTS $db.$_;" }) -join "`n"
 	# The dump recreates the tables exactly (keys, checks, next ID); the history tells Flyway they are already there.
 	[void](Invoke-InMySqlContainer $mysql @"
+mysql -uroot <<'END_SQL'
+SET FOREIGN_KEY_CHECKS = 0;
+$drop
+END_SQL
 mysqldump -uroot --single-transaction --no-tablespaces --set-gtid-purged=OFF --skip-triggers $source $($target.Tables -join ' ') | mysql -uroot $db
 mysql -uroot <<'END_SQL'
 DROP TABLE IF EXISTS $db.flyway_schema_history;

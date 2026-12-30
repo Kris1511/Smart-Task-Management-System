@@ -50,7 +50,7 @@ function member(userId: number, fullName: string, overrides: Partial<ProjectMemb
 
 const OWNER = member(2, 'Test Manager', { role: 'PROJECT_MANAGER', projectRole: 'OWNER' })
 const NILA = member(5, 'Nila Rao', { jobTitle: 'Designer' })
-const PROJECT = testProject(7, { name: 'Website relaunch', description: 'New site', memberCount: 2 })
+const PROJECT = testProject(7, { name: 'Website relaunch', description: 'New site', memberCount: 2, version: 5 })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -138,7 +138,7 @@ describe('ProjectDetailPage', () => {
     await userEvent.selectOptions(within(dialog).getByLabelText(/status/i), 'ON_HOLD')
     await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }))
 
-    expect(updateProject).toHaveBeenCalledWith(7, { name: 'Website v2', description: 'New site', status: 'ON_HOLD', startDate: null, endDate: null })
+    expect(updateProject).toHaveBeenCalledWith(7, { name: 'Website v2', description: 'New site', status: 'ON_HOLD', startDate: null, endDate: null, version: 5 })
     expect(await screen.findByRole('status')).toHaveTextContent('Project details were saved.')
   })
 

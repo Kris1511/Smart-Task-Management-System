@@ -30,6 +30,8 @@ target/
 *.log
 hs_err_pid*
 .run/
+# Uploaded files of a local run
+.data/
 
 # --- Local tooling ---
 .claude/settings.local.json

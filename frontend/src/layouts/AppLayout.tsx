@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { IconButton } from '../components/ui/Button'
 import { DEMO_MODE } from '../config/app'
+import { LiveUpdates } from '../features/notifications/LiveUpdates'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -37,17 +38,19 @@ export function AppLayout() {
         </div>
       )}
 
-      <div className="mx-auto flex max-w-[1600px] gap-4 p-3 sm:p-4">
+      <LiveUpdates />
+
+      <div className="mx-auto flex max-w-[1680px] gap-5 p-3 sm:p-5">
         {/* Desktop sidebar */}
-        <aside className="sticky top-4 hidden h-[calc(100vh-2rem)] w-60 shrink-0 rounded-card border border-line bg-surface lg:block">
+        <aside className="sticky top-5 hidden h-[calc(100vh-2.5rem)] w-60 shrink-0 rounded-card bg-surface shadow-card lg:block">
           <Sidebar />
         </aside>
 
         {/* Mobile drawer */}
         {mobileNavOpen && (
           <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
-            <div className="absolute inset-0 bg-ink/40" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
-            <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface shadow-xl">
+            <div className="absolute inset-0 animate-fade bg-black/45" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
+            <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] animate-slide-in rounded-r-card bg-surface shadow-2xl">
               <IconButton
                 label="Close navigation menu"
                 onClick={() => setMobileNavOpen(false)}
@@ -62,7 +65,7 @@ export function AppLayout() {
 
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <TopBar onOpenMenu={() => setMobileNavOpen(true)} />
-          <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none">
+          <main id="main-content" tabIndex={-1} className="stagger min-w-0 flex-1 focus:outline-none">
             <Outlet />
           </main>
         </div>

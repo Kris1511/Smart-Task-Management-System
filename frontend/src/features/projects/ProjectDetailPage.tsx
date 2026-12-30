@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../../components/ui/Dialog'
 import { SuccessNotice } from '../../components/ui/ListControls'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
 import { formatDate, formatDateRange, formatDateTime, PROJECT_ROLE_LABELS, ROLE_LABELS } from '../../utils/format'
+import { FilesCard } from '../files/FilesCard'
 import { AddMemberDialog } from './AddMemberDialog'
 import { ProjectFormDialog } from './ProjectFormDialog'
 import { ProjectStatusBadge } from './ProjectStatusBadge'
@@ -48,7 +49,10 @@ export function ProjectDetailPage() {
       <ProjectHeader project={project.data} onNotice={setNotice} />
       {/* grid-cols-1 = minmax(0, 1fr): lets the members table scroll inside its card on phones */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <ProjectOverview project={project.data} />
+        <div className="flex min-w-0 flex-col gap-6">
+          <ProjectOverview project={project.data} />
+          <FilesCard owner={{ kind: 'projects', id: project.data.id }} canAdd={!project.data.archived} />
+        </div>
         <MembersCard project={project.data} onNotice={setNotice} />
       </div>
       <ProjectTasksCard project={project.data} />
@@ -177,7 +181,7 @@ function ProjectHeader({ project, onNotice }: { project: Project; onNotice: (mes
 
 function ProjectOverview({ project }: { project: Project }) {
   return (
-    <Card aria-labelledby="overview-title" className="self-start">
+    <Card tone="dark" aria-labelledby="overview-title">
       <CardHeader title="Overview" titleId="overview-title" />
       {project.description ? (
         <p className="text-sm whitespace-pre-line text-ink">{project.description}</p>
@@ -262,7 +266,7 @@ function MembersCard({ project, onNotice }: { project: Project; onNotice: (messa
             value={m.projectRole}
             disabled={changeRole.isPending}
             onChange={(e) => void updateRole(m, e.target.value as ProjectRole)}
-            className="h-8 rounded-lg border border-line bg-surface px-2 text-sm focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+            className="h-8 rounded-full border border-line bg-surface px-2.5 text-sm transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none"
           >
             <option value="MEMBER">Member</option>
             <option value="MANAGER" disabled={m.role === 'EMPLOYEE'}>

@@ -29,8 +29,12 @@ public class FakeUserDirectory implements UserDirectory {
 	private volatile boolean reachable = true;
 
 	public TestUser add(Role role, boolean active) {
+		return add("Test " + role, role, active);
+	}
+
+	public TestUser add(String fullName, Role role, boolean active) {
 		String email = "u-" + UUID.randomUUID().toString().substring(0, 12) + "@test.local";
-		TestUser user = new TestUser(NEXT_ID.incrementAndGet(), "Test " + role, email, role, active);
+		TestUser user = new TestUser(NEXT_ID.incrementAndGet(), fullName, email, role, active);
 		users.put(user.getId(), user);
 		return user;
 	}

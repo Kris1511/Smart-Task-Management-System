@@ -1,38 +1,45 @@
 import type { TaskPriority, TaskStatus } from '../api/types'
 
 /**
- * Chart colours. Validated with the data-viz palette validator (light surface #ffffff):
- * - Task status: categorical slots 1–5 in this fixed order (worst adjacent CVD ΔE 11.8).
- *   Four slots sit below 3:1 contrast, so every chart using them must also show
- *   names and values as text (legend with counts / percentages).
- * - Task priority: ordinal blue ramp, light → dark with increasing priority.
- * - Activity heatmap: sequential blue ramp.
- * Colour follows the entity, never its rank — do not reorder or cycle these.
+ * Chart colours: shades of grey, matching the black-and-white design.
+ * - Task status: the workflow is an order, so it runs light → dark from To do to Done. Blocked is the one
+ *   exception to that order and the one colour.
+ * - Task priority: light → dark with increasing priority.
+ * - Activity heatmap: light → dark with more activity.
+ * Checked with the data-viz palette validator on white and on light grey (#ececec): even steps
+ * and a visible light end (≥ 2:1). The lightest shades are below 3:1, so every chart using them must also
+ * show names and values as text (legend with counts / percentages).
+ * A shade follows the entity, never its rank — do not reorder or cycle these.
  */
 export const STATUS_COLORS: Record<TaskStatus, string> = {
-  TODO: '#257de0',
-  IN_PROGRESS: '#f47230',
-  IN_REVIEW: '#00b894',
-  DONE: '#f2a600',
-  BLOCKED: '#ee7fac',
+  TODO: '#a8a8a8',
+  IN_PROGRESS: '#747474',
+  IN_REVIEW: '#484848',
+  DONE: '#1c1c1c',
+  BLOCKED: '#c8403f',
 }
 
 export const PRIORITY_COLORS: Record<TaskPriority, string> = {
-  LOW: '#84b9f3',
-  MEDIUM: '#338ced',
-  HIGH: '#1b64be',
-  URGENT: '#0e3d7e',
+  LOW: '#a8a8a8',
+  MEDIUM: '#747474',
+  HIGH: '#484848',
+  URGENT: '#1c1c1c',
 }
 
+/** Open tasks per person: grey bars; the overdue part has the colour that means "overdue" everywhere. */
+export const WORKLOAD_COLORS = {
+  onTime: '#747474',
+  overdue: '#c8403f',
+} as const
+
 /** Sequential ramp for heatmap intensity; index 0 is "no activity". */
-export const HEATMAP_RAMP = ['#eef1f6', '#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#1b64be', '#0e3d7e']
+export const HEATMAP_RAMP = ['#efefef', '#d6d6d6', '#b8b8b8', '#969696', '#717171', '#4a4a4a', '#1c1c1c']
 
 /**
- * Trend lines (Analytics: tasks created vs completed). Categorical slots 7 and 6, so they never echo a
- * task-status colour shown on the same page. Validated on #ffffff: CVD ΔE 29.9, normal-vision ΔE 37.4,
- * both ≥ 3:1 contrast.
+ * Trend lines (Analytics: tasks created vs completed): grey and black. Far apart for every kind of colour
+ * vision (ΔE 40.6), both ≥ 3:1 contrast on white, and each line carries its name at its end.
  */
 export const TREND_COLORS = {
-  created: '#6a4ce2',
-  completed: '#008a17',
+  created: '#8a8a8a',
+  completed: '#1c1c1c',
 } as const

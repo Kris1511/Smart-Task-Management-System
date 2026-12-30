@@ -1,5 +1,5 @@
 import { Archive, ArrowLeft, Pencil, Trash2 } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import type { Task } from '../../api/types'
@@ -8,12 +8,16 @@ import { PriorityBadge, StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
 import { ConfirmDialog } from '../../components/ui/Dialog'
-import { TextAreaField } from '../../components/ui/FormField'
 import { SuccessNotice } from '../../components/ui/ListControls'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
+import { formatMinutes } from '../../utils/duration'
 import { formatDateTime, STATUS_LABELS } from '../../utils/format'
-import { useAddComment, useDeleteTask, useTask, useTaskComments, useTaskHistory } from './queries'
-import { DueDate, TaskStatusSelect } from './TaskBits'
+import { FilesCard } from '../files/FilesCard'
+import { TimeCard } from '../time/TimeCard'
+import { CommentsCard } from './CommentsCard'
+import { DependenciesCard } from './DependenciesCard'
+import { useDeleteTask, useTask, useTaskHistory } from './queries'
+import { DueDate, TaskFlags, TaskStatusSelect } from './TaskBits'
 import { TaskFormDialog } from './TaskFormDialog'
 import { describeEvent } from './taskHistory'
 
@@ -48,10 +52,13 @@ export function TaskDetailPage() {
               <p className="text-sm text-ink-subtle">No description.</p>
             )}
           </Card>
+          <DependenciesCard task={task.data} />
+          <FilesCard owner={{ kind: 'tasks', id: task.data.id }} canAdd={task.data.canComment} />
           <CommentsCard task={task.data} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <DetailsCard task={task.data} onNotice={setNotice} />
+          <TimeCard task={task.data} />
           <HistoryCard taskId={task.data.id} />
         </div>
       </div>
@@ -112,6 +119,7 @@ function TaskHeader({ task, onNotice }: { task: Task; onNotice: (message: string
                 {task.project.name}
               </Link>
             </span>
+            <TaskFlags task={task} />
           </div>
         </div>
         {task.canEdit && (
@@ -191,6 +199,16 @@ function DetailsCard({ task, onNotice }: { task: Task; onNotice: (message: strin
         <Detail label="Due">
           <DueDate task={task} />
         </Detail>
+        <Detail label="Estimate">
+          {task.estimatedMinutes ? formatMinutes(task.estimatedMinutes) : <span className="text-ink-subtle">None</span>}
+        </Detail>
+        {task.recurringTaskId && (
+          <Detail label="Repeats">
+            <Link to={`/tasks/recurring?projectId=${task.project.id}`} className="font-medium text-brand-600 hover:underline">
+              Created by a recurring task
+            </Link>
+          </Detail>
+        )}
         <Detail label="Reporter">{task.reporter.fullName}</Detail>
         <Detail label="Created">{formatDateTime(task.createdAt)}</Detail>
         <Detail label="Updated">{formatDateTime(task.updatedAt)}</Detail>
@@ -206,75 +224,6 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-ink-muted">{label}</dt>
       <dd className="min-w-0 break-words text-ink">{children}</dd>
     </>
-  )
-}
-
-function CommentsCard({ task }: { task: Task }) {
-  const comments = useTaskComments(task.id)
-  const add = useAddComment()
-  const [body, setBody] = useState('')
-  const [error, setError] = useState<string | null>(null)
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const text = body.trim()
-    if (!text) {
-      setError('Write a comment first.')
-      return
-    }
-    if (text.length > 2000) {
-      setError('Comments can be at most 2000 characters.')
-      return
-    }
-    setError(null)
-    try {
-      await add.mutateAsync({ id: task.id, body: text })
-      setBody('')
-    } catch (e) {
-      setError(e instanceof ApiError ? (e.fieldErrors.body ?? e.message) : 'Could not post the comment.')
-    }
-  }
-
-  return (
-    <Card aria-labelledby="comments-title">
-      <CardHeader title="Comments" titleId="comments-title" />
-      {comments.isPending ? (
-        <LoadingState label="Loading comments…" />
-      ) : comments.isError ? (
-        <ErrorState title="Could not load comments" message={comments.error.message} onRetry={() => void comments.refetch()} />
-      ) : comments.data.length === 0 ? (
-        <p className="text-sm text-ink-subtle">No comments yet.</p>
-      ) : (
-        <ol className="flex flex-col gap-4">
-          {comments.data.map((c) => (
-            <li key={c.id} className="flex gap-3">
-              <Avatar name={c.author.fullName} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm">
-                  <span className="font-medium text-ink">{c.author.fullName}</span>{' '}
-                  <time dateTime={c.createdAt} className="text-xs text-ink-muted">
-                    {formatDateTime(c.createdAt)}
-                  </time>
-                </p>
-                <p className="mt-1 text-sm break-words whitespace-pre-line text-ink">{c.body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {task.canComment && (
-        <form noValidate onSubmit={submit} className="mt-5 flex flex-col gap-2 border-t border-line pt-4">
-          <TextAreaField label="Add a comment" name="comment" maxLength={2000} rows={3}
-            value={body} onChange={(e) => setBody(e.target.value)} error={error ?? undefined} />
-          <div className="flex justify-end">
-            <Button type="submit" size="sm" loading={add.isPending}>
-              Post comment
-            </Button>
-          </div>
-        </form>
-      )}
-    </Card>
   )
 }
 

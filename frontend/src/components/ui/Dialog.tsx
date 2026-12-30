@@ -40,13 +40,13 @@ export function Dialog({
         event.preventDefault()
         onClose()
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-card border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/40"
+      className="tone-light m-auto w-[calc(100%-2rem)] max-w-lg animate-pop rounded-card bg-surface p-0 shadow-2xl backdrop:bg-black/45"
     >
       {open && (
         <div className="p-6">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
-              <h2 id={titleId} className="text-lg font-semibold">
+              <h2 id={titleId} className="text-xl font-semibold tracking-tight">
                 {title}
               </h2>
               {description && <p className="mt-1 text-sm text-ink-muted">{description}</p>}

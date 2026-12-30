@@ -109,7 +109,7 @@ export function CalendarPage() {
               {title}
             </h2>
           </div>
-          <div role="group" aria-label="View" className="flex gap-1 rounded-lg border border-line p-1">
+          <div role="group" aria-label="View" className="flex gap-1 rounded-full bg-canvas p-1">
             {VIEWS.map((v) => (
               <button
                 key={v.value}
@@ -117,8 +117,8 @@ export function CalendarPage() {
                 aria-pressed={view === v.value}
                 onClick={() => update({ view: v.value === 'month' ? null : v.value })}
                 className={cn(
-                  'rounded-md px-3 py-1.5 text-sm font-medium',
-                  view === v.value ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-page hover:text-ink',
+                  'rounded-full px-4 py-1.5 text-sm font-medium transition-colors duration-200',
+                  view === v.value ? 'bg-brand-500 text-on-brand' : 'text-ink-muted hover:bg-page hover:text-ink',
                 )}
               >
                 {v.label}
@@ -242,7 +242,7 @@ function MonthGrid({
                   aria-hidden="true"
                   className={cn(
                     'flex h-6 w-6 items-center justify-center rounded-full text-xs tabular-nums',
-                    isToday ? 'bg-brand-500 font-semibold text-white' : outside ? 'text-ink-muted' : 'text-ink',
+                    isToday ? 'bg-brand-500 font-semibold text-on-brand' : outside ? 'text-ink-muted' : 'text-ink',
                   )}
                 >
                   {day.getDate()}
@@ -340,7 +340,7 @@ function TaskChip({ task }: { task: Task }) {
       title={`${task.title} — ${PRIORITY_LABELS[task.priority]} priority, ${STATUS_LABELS[task.status]}`}
       aria-label={`${task.title}, ${PRIORITY_LABELS[task.priority]} priority, ${STATUS_LABELS[task.status]}${task.overdue ? ', overdue' : ''}`}
       className={cn(
-        'flex items-center gap-1.5 rounded-md border px-1.5 py-1 text-xs hover:border-brand-500',
+        'flex items-center gap-1.5 rounded-md border px-1.5 py-1 text-xs transition hover:-translate-y-px hover:border-brand-500',
         task.overdue ? 'border-critical/40 bg-critical/5' : 'border-line bg-surface',
       )}
     >

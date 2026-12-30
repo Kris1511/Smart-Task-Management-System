@@ -42,11 +42,14 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | `NOT_FOUND` | 404 | Unknown path or resource |
 | `METHOD_NOT_ALLOWED` | 405 | Wrong HTTP method |
 | `CONFLICT` | 409 | Duplicate / constraint violation / concurrent modification |
+| `WAITING_FOR_TASKS` | 409 | A task cannot be done because it waits for others. Managers may repeat the request with `overrideDependencies: true` |
+| `FILE_TOO_LARGE` | 413 | An uploaded file is larger than 10 MB |
 | `TOO_MANY_REQUESTS` | 429 | Too many failed sign-ins; `Retry-After` header gives seconds to wait |
-| `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` (for files: not `multipart/form-data`) |
 | `INTERNAL_ERROR` | 500 | Unexpected error — details only in server logs, found via `requestId` |
 | `SERVICE_UNAVAILABLE` | 503 | A TaskFlow service the request needs is not available. The request did not complete; try again shortly |
 | `GATEWAY_TIMEOUT` | 504 | The service got the request but did not answer the gateway within 30 s, or dropped the connection. A change may have been saved: check before repeating it |
+| `INSUFFICIENT_STORAGE` | 507 | The server has no room for more files. Everything else works; an administrator has to act |
 
 | Status | Meaning |
 |---|---|
@@ -58,8 +61,10 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | 403 | Authenticated but not allowed |
 | 404 | Not found (also used where revealing existence would leak data) |
 | 409 | Conflict (e.g. duplicate email, duplicate project member) |
+| 413 | Uploaded file too large |
 | 429 | Rate limited (failed sign-ins) |
 | 503, 504 | A service is unavailable / did not answer in time |
+| 507 | No room for more files |
 
 ### Gateway
 
@@ -71,7 +76,7 @@ The gateway on port 8080 is the only entry point. It holds no secrets and makes 
 | `/api/auth/**`, `/api/users/**`, `/api/directory/**` | auth-service |
 | `/api/projects/**` | project-service |
 | `/api/tasks/**`, `/api/dashboard/**`, `/api/team/**`, `/api/analytics/**`, `/api/reports/**` | task-service |
-| `/api/notifications/**` | notification-service |
+| `/api/notifications/**` | notification-service; `/api/notifications/live` is a [WebSocket](#live-updates-implemented--a2) |
 | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | the gateway's own health |
 | anything else, including `/internal/**` | `404`, with or without a token; no service is asked |
 
@@ -100,6 +105,8 @@ Response:
 | TaskStatus | `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE`, `BLOCKED` |
 | TaskPriority | `LOW`, `MEDIUM`, `HIGH`, `URGENT` |
 | WorkloadStatus | `LIGHT`, `BALANCED`, `HIGH`, `OVERLOADED` |
+| RecurrenceFrequency | `DAILY`, `WEEKLY`, `MONTHLY` |
+| RecurringTaskStatus | `ACTIVE`, `PAUSED`, `ENDED` |
 
 ---
 
@@ -288,7 +295,7 @@ Project object:
   "myRole": "OWNER",
   "canManage": true,
   "archived": false, "archivedAt": null,
-  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T08:30:00Z"
+  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T08:30:00Z", "version": 2
 }
 ```
 
@@ -296,6 +303,8 @@ Project object:
 is not a member. `canManage` is computed by the server; the UI uses it only to show or hide controls.
 Task progress comes from the task service: `GET /api/tasks/progress` (below). `memberCount` and `owner.fullName` may come from a
 short-lived cache ([README](../README.md#cache)): membership changes show at once, a changed owner name within 2 minutes.
+`version` grows with every change of the project itself. Send it back when saving a form, so that a change made meanwhile is not
+overwritten. Files of a project: [Files](#files-implemented--a2).
 
 ### `POST /api/projects` · ADMIN, PROJECT_MANAGER
 
@@ -320,7 +329,8 @@ Query: `q` (name contains), `status`, `archived` (`false` default; `true` lists 
 ### `PUT /api/projects/{projectId}` · manage
 
 Full replacement of `name`, `description`, `status` (required), `startDate`, `endDate`; null clears
-an optional field. 200 project.
+an optional field. 200 project. `version` (optional): the one the form was opened with. **409** `CONFLICT` if somebody changed
+the project since; nothing is saved.
 
 ### `DELETE /api/projects/{projectId}` · manage
 
@@ -362,11 +372,11 @@ simply be repeated.
 
 ---
 
-## Tasks (implemented — Phase 5)
+## Tasks (implemented — Phase 5, extended in A1 and A2)
 
 Access follows the task's project (the same rules as the project endpoints):
 
-| Who | View task, comments, history; comment | Change status | Create, edit, assign, delete |
+| Who | View task, comments, history, files; comment; add files | Change status | Create, edit, assign, delete |
 |---|---|---|---|
 | ADMIN | every task | yes | yes |
 | PROJECT_MANAGER with project role OWNER or MANAGER | yes | yes | yes |
@@ -390,10 +400,13 @@ Task object:
   "status": "IN_PROGRESS", "priority": "HIGH",
   "assignee": { "id": 12, "fullName": "Nila Shah" },
   "reporter": { "id": 3, "fullName": "Ravi Kumar" },
-  "dueAt": "2027-01-15T18:29:59Z", "overdue": false, "completedAt": null,
-  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T09:10:00Z",
+  "dueAt": "2027-01-15T18:29:59Z", "overdue": false,
+  "estimatedMinutes": 240, "openDependencies": 1, "recurringTaskId": null,
+  "completedAt": null,
+  "createdAt": "2026-12-18T08:30:00Z", "updatedAt": "2026-12-18T09:10:00Z", "version": 3,
   "projectArchived": false,
-  "canEdit": true, "canChangeStatus": true, "canComment": true
+  "canEdit": true, "canChangeStatus": true, "allowedStatuses": ["TODO", "IN_REVIEW", "DONE", "BLOCKED"],
+  "canComment": true
 }
 ```
 
@@ -402,12 +415,18 @@ Task object:
 - `overdue`: `dueAt` in the past and status not `DONE`. `completedAt` is set exactly while the status is
   `DONE` (cleared on reopening).
 - `can*` flags are computed by the server for the caller; the UI uses them only to show controls.
+- `estimatedMinutes`: 1–60000 or null. `recurringTaskId`: the [recurring task](#recurring-tasks-implemented--a1) that created
+  it, or null. `openDependencies`: how many unfinished tasks it waits for (see
+  [Dependencies](#dependencies-implemented--a1)); 0 once it is done itself.
+- `allowedStatuses`: what the caller may change the status to; empty if they may not. A `BLOCKED` task cannot become `DONE`, nor
+  a `DONE` one `BLOCKED`, without a step in between; every other change is allowed.
+- `version` grows with every change. Send it back when saving a form, so that a change made meanwhile is not overwritten.
 
 ### `POST /api/tasks` · project managers of that project, ADMIN
 
 ```json
 { "projectId": 7, "title": "Build login page", "description": "…", "assigneeUserId": 12,
-  "status": "TODO", "priority": "HIGH", "dueAt": "2027-01-15T18:29:59Z" }
+  "status": "TODO", "priority": "HIGH", "dueAt": "2027-01-15T18:29:59Z", "estimatedMinutes": 240 }
 ```
 
 `projectId` and `title` (1–200 chars) are required; `description` ≤ 5000; `status` defaults to `TODO`,
@@ -418,7 +437,7 @@ not visible, 403 for members who cannot manage it, 409 if it is archived, 400 fo
 
 Query (all optional): `q` (title contains), `projectId`, `status`, `priority`,
 `assignee` = `me` | `unassigned` | user ID, `dueFrom` / `dueTo` (ISO instants, `dueFrom ≤ dueAt < dueTo`),
-`overdue=true`, `page`, `size` (1–100), `sort` = `dueAt|priority|status|title|createdAt|updatedAt` with
+`overdue=true`, `open=true` (everything but `DONE`), `page`, `size` (1–100), `sort` = `dueAt|priority|status|title|createdAt|updatedAt` with
 `,asc|desc`. Default sort: `dueAt` ascending, then priority (most urgent first). Tasks without a due date
 always sort last. `priority` sorts by severity (LOW → URGENT) and `status` in workflow order
 (TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED). A `projectId` the caller cannot see is **404**.
@@ -430,23 +449,61 @@ always sort last. `priority` sorts by severity (LOW → URGENT) and `status` in 
 ### `PUT /api/tasks/{taskId}` · manage
 
 Full replacement of `title`, `description`, `assigneeUserId`, `status` (required), `priority` (required),
-`dueAt`; null clears an optional field. 200 task. Each changed field adds a history entry.
+`dueAt`, `estimatedMinutes`; null clears an optional field. 200 task. Each changed field adds a history entry.
+
+- `version` (optional): the one the form was opened with. **409** `CONFLICT` if somebody changed the task since; nothing is saved.
+- `overrideDependencies` (optional): as for the status below.
 
 ### `PATCH /api/tasks/{taskId}/status` · assignee or manage
 
-`{ "status": "IN_REVIEW" }` → 200 task. Setting the current status again changes nothing.
+`{ "status": "IN_REVIEW" }` → 200 task. Setting the current status again changes nothing. **409** `CONFLICT` for a change that is
+not in `allowedStatuses`.
+
+`DONE` while the task waits for unfinished ones: **409** `WAITING_FOR_TASKS`. Managers may send `"overrideDependencies": true` to do
+it anyway, which the history records; from anybody else that is **403**.
 
 ### `DELETE /api/tasks/{taskId}` · manage
 
 Soft delete. 204; afterwards 404.
 
+### `POST /api/tasks/reassign` · manage (A2)
+
+`{ "taskIds": [41, 42], "assigneeUserId": 12 }` (1–50 tasks) gives unfinished tasks to another person. All of them move or none.
+200 with the tasks as they are now. The new assignee must be an active member of every project involved (400). 404 if one of the tasks
+is not visible, 403 if the caller does not manage one of the projects, 409 if a task is done, a project archived, or a task was changed at
+the same moment. Previous and new assignees are notified as after a single change.
+
 ### `GET /api/tasks/{taskId}/comments` · view
 
-Oldest first: `[{ "id": 5, "author": { "id": 12, "fullName": "Nila Shah" }, "body": "Started", "createdAt": "…" }]`
+Oldest first, without deleted ones:
+
+```json
+[{ "id": 5, "author": { "id": 12, "fullName": "Nila Shah" }, "body": "@Ravi Kumar the form is ready",
+   "createdAt": "2026-12-18T09:10:00Z", "editedAt": null,
+   "mentions": [{ "userId": 3, "name": "Ravi Kumar" }], "canEdit": true, "canDelete": true }]
+```
+
+- **Mentions** are written as `@Full Name`. The server finds them itself among the project's active members; capital letters do not
+  matter. `name` is what stands after the `@` in the text. Mentioned people get a `TASK_MENTIONED` notification.
+- `editedAt`: when the present text was written, if it is not the first one.
 
 ### `POST /api/tasks/{taskId}/comments` · view (409 if the project is archived)
 
 `{ "body": "Started on the form" }` (1–2000 chars, trimmed) → 201 with `Location` and the comment.
+
+### `PUT /api/tasks/{taskId}/comments/{commentId}` · author (A2)
+
+`{ "body": "…" }` → 200 with the comment. The previous text is kept and can be read by everybody who sees the task. People who are newly
+mentioned are told. 403 for everybody else, managers included.
+
+### `DELETE /api/tasks/{taskId}/comments/{commentId}` · author or manage (A2)
+
+204. Nobody can read the text or its earlier versions afterwards; the task's history says that a comment was deleted, by whom and
+whose it was.
+
+### `GET /api/tasks/{taskId}/comments/{commentId}/versions` · view (A2)
+
+The texts before the present one, newest first: `[{ "body": "Startd", "writtenAt": "2026-12-18T09:10:00Z" }]`. 404 for a deleted comment.
 
 ### `GET /api/tasks/{taskId}/history` · view
 
@@ -459,6 +516,9 @@ Oldest first:
 
 `type`: `CREATED`, `DETAILS_CHANGED` (title/description; no values), `STATUS_CHANGED`, `PRIORITY_CHANGED`,
 `ASSIGNEE_CHANGED` (values are **names**, null = unassigned), `DUE_DATE_CHANGED` (ISO instants, null = none),
+`ESTIMATE_CHANGED` (minutes, null = none), `DEPENDENCY_ADDED` (`newValue` = title of the other task), `DEPENDENCY_REMOVED`
+(`oldValue` = title), `DEPENDENCY_OVERRIDDEN` (`newValue` = titles it was waiting for), `COMMENT_DELETED` (`newValue` = name of its
+author), `ATTACHMENT_ADDED` (`newValue` = file name), `ATTACHMENT_REPLACED` (both names), `ATTACHMENT_DELETED` (`oldValue` = file name),
 `DELETED`.
 
 ### `GET /api/tasks/progress?projectIds=1,2,3`
@@ -472,6 +532,155 @@ Oldest first:
 
 Deleted tasks are not counted. The counts are cached for up to 45 s and cleared by every change to the project's tasks; which
 projects the caller can see is checked every time. Only `overdue` can lag, when a due time passes meanwhile.
+
+---
+
+## Files (implemented — A2)
+
+Files belong to a task or a project. The endpoints are the same for both: `{item}` stands for `tasks/{taskId}` or `projects/{projectId}`.
+
+| Who | List, download, add | Replace, delete |
+|---|---|---|
+| Everybody who can see the task or project | yes | the files they uploaded themselves |
+| The project's managers, ADMIN | yes | every file |
+| Everybody else | **404** | **404** |
+
+While the project is archived files can only be listed and downloaded (**409** otherwise).
+
+**Allowed:** PDF, DOC, DOCX, XLS, XLSX, PNG and JPG (also `.jpeg`), up to 10 MB each and 50 per task or project. The server looks at the ending
+**and** the content; the type the browser claims does not count. The content is stored in a folder of the service under a random name,
+never in MySQL.
+
+File object:
+
+```json
+{ "id": 8, "fileName": "Outline.pdf", "type": "PDF", "size": 48213,
+  "uploadedBy": { "id": 12, "fullName": "Nila Shah" }, "uploadedAt": "2026-12-30T10:00:00Z", "canChange": true }
+```
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/{item}/attachments` | All files, newest first |
+| `POST /api/{item}/attachments` | Adds one. `multipart/form-data` with the part `file`. 201 with the file |
+| `PUT /api/{item}/attachments/{id}` | Replaces it with another, sent in the same way. 200. The file then belongs to the person who replaced it; the old content is deleted |
+| `DELETE /api/{item}/attachments/{id}` | 204. The content is deleted; the database keeps that there was a file and who deleted it |
+| `GET /api/{item}/attachments/{id}/content` | The content, always as a download (`Content-Disposition: attachment`), never shown as a page. Needs the token like everything else, so a plain link does not work |
+
+Errors: **400** wrong kind of file, content that does not fit the ending, empty file, name without an ending; **409** 50 files are there
+already; **413** `FILE_TOO_LARGE`; **507** `INSUFFICIENT_STORAGE` when less than 500 MB would be left on the disk. Adding, replacing and
+deleting a file of a task is recorded in the task's history.
+
+---
+
+## Dependencies (implemented — A1)
+
+"Task B waits for task A": A must be done before B can be. Both belong to the same project. Everybody who sees the task sees its
+dependencies; managers of the project change them. Tasks of an archived project: **409** for every change.
+
+### `GET /api/tasks/{taskId}/dependencies` · view
+
+```json
+{ "waitsFor": [{ "id": 40, "title": "Design", "status": "IN_REVIEW", "assignee": { "id": 12, "fullName": "Nila Shah" }, "dueAt": null }],
+  "neededBy": [] }
+```
+
+Deleted tasks are left out, and nothing waits for them any more.
+
+### `POST /api/tasks/{taskId}/dependencies` · manage
+
+`{ "predecessorTaskId": 40 }` → 201 with the same body as `GET`.
+
+- **400** the task itself, a task of another project (or one that does not exist), or more than 50
+- **409** it already waits for that task; the two would wait for each other, directly or through others; or the task is `DONE`
+
+### `DELETE /api/tasks/{taskId}/dependencies/{predecessorTaskId}` · manage
+
+204; 404 if there is no such dependency.
+
+---
+
+## Recurring tasks (implemented — A1)
+
+A rule that creates a task again and again. Everybody in the project sees it; its managers change it. Dates are calendar dates
+(`YYYY-MM-DD`) in the rule's own `timeZone`.
+
+```json
+{
+  "id": 5, "project": { "id": 7, "name": "Website relaunch" },
+  "title": "Weekly report", "description": null, "assignee": { "id": 12, "fullName": "Nila Shah" },
+  "priority": "MEDIUM", "estimatedMinutes": 60,
+  "frequency": "WEEKLY", "interval": 2, "startDate": "2027-01-04", "endDate": null,
+  "timeZone": "Asia/Kolkata", "createDaysBefore": 1,
+  "status": "ACTIVE", "nextDate": "2027-01-18", "nextRunAt": "2027-01-16T18:30:00Z",
+  "createdBy": { "id": 3, "fullName": "Ravi Kumar" }, "version": 2, "canEdit": true
+}
+```
+
+- The dates are `startDate`, `startDate + interval`, `startDate + 2 × interval`, … days, weeks or months. They are always counted from
+  the start: monthly from 31 January is 28 February, then 31 March.
+- Each task is due at the end of its date and is created `createDaysBefore` days earlier, at 00:00 in `timeZone`, at most about a
+  minute late. The creator of the rule is its reporter. One date never gets two tasks.
+- After an interruption of the service only the latest missed date gets its task, not all of them.
+- An assignee who is no longer an active member is left out. Rules of archived projects wait until the project is restored.
+- `nextDate` and `nextRunAt` are null while the rule is paused and after its end.
+
+### `GET /api/tasks/recurring?projectId=&includeEnded=false&page=0&size=20`
+
+Page, sorted by title. Without `projectId`: all live projects the caller can see. 404 for a project that is not visible.
+
+### `GET /api/tasks/recurring/{id}` · view
+
+### `POST /api/tasks/recurring` · manage
+
+```json
+{ "projectId": 7, "title": "Weekly report", "description": null, "assigneeUserId": 12, "priority": "MEDIUM", "estimatedMinutes": 60,
+  "frequency": "WEEKLY", "interval": 2, "startDate": "2027-01-04", "endDate": null, "timeZone": "Asia/Kolkata", "createDaysBefore": 1 }
+```
+
+`projectId`, `title`, `frequency`, `startDate` (not in the past) and `timeZone` (an IANA name) are required; `priority` defaults to
+`MEDIUM`, `interval` (1–365) to 1, `createDaysBefore` (0–30) to 0. The other fields follow the rules for tasks. 201 with `Location` and
+the rule. If the first task is due to be created already, it exists when the answer arrives.
+
+### `PUT /api/tasks/recurring/{id}` · manage
+
+Same body plus the optional `version` (**409** if somebody changed the rule since); replaces everything except the project. Tasks that
+exist stay as they are. 409 once the rule has ended; 400 (`endDate`) if no date is left.
+
+### `POST /api/tasks/recurring/{id}/pause` · `/resume` · `/end` · manage
+
+200 rule. Resuming continues with the next date from today on. Ending is for good (409 afterwards); the tasks it created stay.
+
+---
+
+## Time tracking (implemented — A1)
+
+People record their own time on tasks whose status they may change: the assignee and the project's managers. Everybody who sees a
+task sees its total; single entries only the person and the managers. A person's entries never overlap, and at most one timer
+runs per person.
+
+Entry:
+
+```json
+{ "id": 90, "task": { "id": 41, "title": "Build login page", "project": { "id": 7, "name": "Website relaunch" } },
+  "person": { "id": 12, "fullName": "Nila Shah" }, "startedAt": "2026-12-30T08:00:00Z", "endedAt": "2026-12-30T09:30:00Z", "seconds": 5400,
+  "manual": false, "note": null, "canEdit": true, "canDelete": true }
+```
+
+`endedAt` and `seconds` are null while the timer runs. `task` is null if it was deleted or the caller can no longer see it.
+`manual`: entered or corrected by hand.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/tasks/{taskId}/time` · view | `{ estimatedMinutes, trackedSeconds, entries, canTrack }`. `trackedSeconds` is everybody's finished time; `entries` newest first |
+| `POST /api/tasks/{taskId}/time` | `{ startedAt, endedAt, note }` (note ≤ 255) → 201 entry. 400 if the end is not after the start or in the future, for more than 24 h, or for a start more than a year ago; 409 if it overlaps another entry of the caller |
+| `PUT /api/tasks/time/{entryId}` | The same body and rules → 200. One's own finished entries only, otherwise 404 |
+| `DELETE /api/tasks/time/{entryId}` | 204. One's own entries, and all entries in projects the caller manages, otherwise 404 |
+| `GET /api/tasks/time/mine?from=…&to=…` | The caller's entries that start in `from ≤ startedAt < to` (ISO instants, at most 35 days apart): `{ from, to, trackedSeconds, entries }` |
+| `GET /api/tasks/timer` | 200 with the running entry, or 204 |
+| `POST /api/tasks/{taskId}/timer` | Starts the timer → 201 entry. 409 if one is running, on this or any other task |
+| `POST /api/tasks/timer/stop` | 200 with the finished entry; 409 if none is running. Works even if the task was deleted or is no longer visible |
+
+Recording time on a task: 403 for other members, 409 if the project is archived.
 
 ---
 
@@ -532,7 +741,7 @@ time. Within those 45 s only two things can lag: a due time that passes, and a c
 
 ---
 
-## Notifications (implemented — Phase 6) · authenticated, always the caller's own
+## Notifications (implemented — Phase 6, extended in A2) · authenticated, always the caller's own
 
 Served by notification-service. Created when a task changes, **after** the change is saved and in the background, so a new
 notification can appear a moment after the task response. If the service is down the task change still succeeds and that
@@ -544,9 +753,13 @@ action, deactivated accounts are skipped, and so are users who switched that typ
 | `TASK_ASSIGNED` | A task is created with, or reassigned to, an assignee | The new assignee |
 | `TASK_UNASSIGNED` | A task is reassigned or unassigned | The previous assignee |
 | `TASK_STATUS_CHANGED` | The status changes (status endpoint or edit) | Assignee and reporter |
-| `TASK_UPDATED` | Title/description, priority or due date changes (without reassignment) | The assignee |
-| `TASK_COMMENTED` | A comment is added | Assignee and reporter |
+| `TASK_PRIORITY_CHANGED` (A2) | The priority changes (without reassignment) | The assignee |
+| `TASK_UPDATED` | Title/description or due date changes (without reassignment) | The assignee |
+| `TASK_COMMENTED` | A comment is added | Assignee and reporter, unless they are mentioned in it |
+| `TASK_MENTIONED` (A2) | A comment mentions somebody, or is changed so that it does | The people mentioned |
 | `TASK_DUE_SOON` | An unfinished, assigned task in a live project is due within 24 hours (checked every 15 min) | The assignee — once per task and due time |
+| `TASK_OVERDUE` (A2) | Such a task has become overdue (same check; not if that was more than 3 days ago) | The assignee — once per task and due time |
+| `PROJECT_MEMBER_ADDED`, `PROJECT_MEMBER_REMOVED`, `PROJECT_ROLE_CHANGED` (A2) | Somebody else changes a person's place in a project | That person |
 
 Notification object:
 
@@ -559,35 +772,73 @@ Notification object:
 }
 ```
 
+`referenceType` is `TASK` or `PROJECT`; both reference fields are null when there is nothing to open (`PROJECT_MEMBER_REMOVED`).
+
 ### `GET /api/notifications?unread=false&page=0&size=20`
 Newest first, paginated (`size` ≤ 100). `unread=true` lists only unread ones.
 
 ### `GET /api/notifications/unread-count`
-`{ "count": 3 }` — the header badge polls this every 60 s while the tab is visible.
+`{ "count": 3 }`. While the page has a [live connection](#live-updates-implemented--a2) the number arrives by itself; without one the
+web app asks every 60 s while the tab is visible.
 
 ### `PATCH /api/notifications/{id}/read`
 Marks one notification read (idempotent) and returns it. Another user's notification → **404**.
+
+### `PATCH /api/notifications/{id}/unread` (A2)
+The opposite, with the same rules.
 
 ### `POST /api/notifications/read-all`
 Marks all of the caller's notifications read: `{ "updated": 3 }`.
 
 ### `GET /api/notifications/preferences` (Phase 7)
-All six types, in the order above, and whether the caller receives each:
+All twelve types, in the order above, and whether the caller receives each:
 
 ```json
 [{ "type": "TASK_ASSIGNED", "enabled": true, "optional": false },
  { "type": "TASK_COMMENTED", "enabled": false, "optional": true }, …]
 ```
 
-`TASK_ASSIGNED` and `TASK_UNASSIGNED` are always on (`optional: false`).
+`TASK_ASSIGNED`, `TASK_UNASSIGNED` and the three `PROJECT_…` types are always on (`optional: false`).
 
 ### `PUT /api/notifications/preferences` (Phase 7)
 ```json
 { "preferences": [{ "type": "TASK_COMMENTED", "enabled": false }] }
 ```
 Applies only the listed types (≤ 20 entries) and returns the full list as above. Switching off a type that is
-not optional → **400** `Assignment notifications cannot be switched off.` Stored as rows in `notification_mutes`
-(V7); no row means "on".
+not optional → **400**. Stored as rows in `notification_mutes` (V7); no row means "on".
+
+### Live updates (implemented — A2)
+
+A WebSocket at `/api/notifications/live` tells an open page at once what is new. It carries JSON text messages.
+
+**Signing in.** A browser cannot send an `Authorization` header with a WebSocket, and in the address the token would end up in log
+files. So the first message, within 10 seconds, must be the access token, and again whenever the page has a new one:
+
+```json
+{ "type": "sign-in", "token": "<access token>" }
+```
+
+The connection ends when the token does. The page may send nothing else.
+
+| Message from the server | When |
+|---|---|
+| `{ "type": "ready", "unreadCount": 3 }` | After every sign-in message. From the first one on nothing is missed |
+| `{ "type": "notification", "unreadCount": 4, "notification": { … } }` | A new notification (the object above) |
+| `{ "type": "unread-count", "unreadCount": 2 }` | Notifications were marked as read or unread, perhaps in another tab |
+| `{ "type": "project-changed", "projectId": 7 }` | Something in a project the person can see has changed: the project, its members, tasks, comments or files. It does not say what; the page loads it again with its own rights |
+| `{ "type": "ping" }` | Every 25 seconds, so that both sides notice a broken connection |
+
+| Closed with | Meaning | The web app |
+|---|---|---|
+| `4401` | No, invalid or expired token | gets a new token and connects again |
+| `4429` | More than 10 connections of this person | tries again later, and asks regularly until then |
+| `1008`, `1009` | A message that is not allowed, or too long | – |
+| `1001`, `1013`, anything else | Restart, too many connections, interruption | connects again, after 1 second first and up to a minute later |
+
+- **Who gets what:** notifications go to their recipient only. For `project-changed` the members of the project are looked up at that
+  moment; administrators get it for every project.
+- **From other websites** the connection is refused with 403 (`CORS_ALLOWED_ORIGINS`, checked by the gateway).
+- **After an interruption** the page loads its data again, so nothing has to be repeated. Notifications are always in MySQL first.
 
 ---
 
@@ -597,8 +848,8 @@ not optional → **400** `Assignment notifications cannot be switched off.` Stor
 
 Members of the projects the caller can see (ADMIN: every live project; others: live projects they belong to),
 one row per person. `projectId` narrows to one of those projects (**404** if the caller cannot see it).
-`q` matches name, email or job title (case-insensitive). `sort`: `name` (default), `openTasks` or `workload`,
-each `,asc|desc`; ties by name. `size` 1–100. Someone outside every visible project is never listed.
+`q` matches name, email or job title (case-insensitive). `sort`: `name` (default), `openTasks`, `workload`,
+`overdueTasks`, `completedTasks` or `estimatedMinutes` (A2), each `,asc|desc`; ties by name. `size` 1–100. Someone outside every visible project is never listed.
 
 ```json
 {
@@ -606,15 +857,17 @@ each `,asc|desc`; ties by name. `size` 1–100. Someone outside every visible pr
     "userId": 4, "fullName": "Asha Rao", "email": "asha@example.com", "jobTitle": "Developer",
     "role": "EMPLOYEE", "active": true,
     "projects": [{ "id": 1, "name": "Website relaunch", "projectRole": "MEMBER" }],
-    "openTasks": 7, "overdueTasks": 2, "workload": "HIGH"
+    "openTasks": 7, "overdueTasks": 2, "completedTasks": 5, "estimatedMinutes": 960, "tasksWithoutEstimate": 1,
+    "workload": "HIGH"
   }],
   "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
 }
 ```
 
 `projects` lists only visible projects. `openTasks` / `overdueTasks` count unfinished / overdue tasks assigned
-to the person in those projects (or the chosen one); `workload` uses the dashboard rule. Adding someone to
-another project uses `POST /api/projects/{projectId}/members` (manage permission checked there).
+to the person in those projects (or the chosen one); `workload` uses the dashboard rule. `completedTasks` were finished in the last 30
+days. `estimatedMinutes` adds up the estimates of the open tasks, of which `tasksWithoutEstimate` have none. Moving tasks to somebody
+else: [`POST /api/tasks/reassign`](#post-apitasksreassign--manage-a2). Adding someone to another project uses `POST /api/projects/{projectId}/members` (manage permission checked there).
 
 ---
 
@@ -660,6 +913,20 @@ ending on `to`. `from` after `to`, a period over **366 days**, or a malformed da
 ### `GET /api/reports/projects`
 `{ generatedAt, timeZone, from, to, totals, projects }` — the Analytics fields of the same names.
 
+### `GET /api/reports/time` (A1)
+Time recorded in the projects the caller **manages** (all for ADMIN): finished entries that start in the period.
+
+```json
+{ "generatedAt": "…", "timeZone": "Asia/Kolkata", "from": "2026-12-01", "to": "2026-12-30", "trackedSeconds": 12600,
+  "projects": [{ "id": 7, "name": "Website relaunch", "trackedSeconds": 12600, "people": 2 }],
+  "people": [{ "userId": 12, "fullName": "Nila Shah", "trackedSeconds": 9000, "tasks": 2 }],
+  "tasks": [{ "id": 41, "title": "Build login page", "projectId": 7, "projectName": "Website relaunch",
+              "trackedSeconds": 7200, "estimatedMinutes": 120, "totalSeconds": 9000 }] }
+```
+
+Most time first; `tasks` has at most 50 rows. `totalSeconds` is all time ever recorded on the task, which is what the estimate is
+compared with.
+
 ### `GET /api/reports/projects.csv`
 ### `GET /api/reports/tasks.csv`
 
@@ -700,20 +967,32 @@ Request — `ids`: required, at most 500, no nulls (`400 VALIDATION_FAILED` othe
 If auth-service cannot answer, the calling service's request fails as a whole with `503 SERVICE_UNAVAILABLE` and changes nothing.
 
 ### `POST /internal/notifications/task-events` · notification-service
-One task event; creates the notifications listed under [Notifications](#notifications-implemented--phase-6--authenticated-always-the-callers-own).
+One task event; creates the notifications listed under [Notifications](#notifications-implemented--phase-6-extended-in-a2--authenticated-always-the-callers-own).
 Contract and client: `notification.api.TaskEventReceiver` / `HttpTaskEventReceiver`. Not idempotent, so the client repeats it only when
 the first attempt never arrived.
 
-Request — `kind` (`ASSIGNED`, `UNASSIGNED`, `STATUS_CHANGED`, `UPDATED`, `COMMENTED`), `taskId`, `taskTitle`, `actorUserId` and
+Request — `kind` (`ASSIGNED`, `UNASSIGNED`, `STATUS_CHANGED`, `PRIORITY_CHANGED`, `UPDATED`, `COMMENTED`, `MENTIONED`), `taskId`, `taskTitle`, `actorUserId` and
 `reporterUserId` are required (`400` otherwise); the others depend on the kind and may be null:
 ```json
 {
   "kind": "STATUS_CHANGED", "taskId": 12, "taskTitle": "Fix login", "actorUserId": 4,
   "assigneeUserId": 4, "previousAssigneeUserId": null, "reporterUserId": 2,
-  "oldValue": "TODO", "newValue": "IN_PROGRESS", "changes": []
+  "oldValue": "TODO", "newValue": "IN_PROGRESS", "changes": [], "mentionedUserIds": []
 }
 ```
 `204`. `503` when auth-service cannot be asked who to notify; then nothing is created.
+
+### `POST /internal/notifications/membership-events` · notification-service (A2)
+Somebody was added to or removed from a project, or got another project role. Contract and client: `notification.api.ProjectEventReceiver` /
+`HttpProjectEventReceiver`. Not idempotent, like task events.
+```json
+{ "kind": "ADDED", "projectId": 7, "projectName": "Website", "userId": 4, "actorUserId": 2, "projectRole": "MEMBER" }
+```
+`kind`: `ADDED`, `REMOVED`, `ROLE_CHANGED`. `204`.
+
+### `POST /internal/notifications/project-changes/{projectId}` · notification-service (A2)
+No body. Sends the `project-changed` signal to everybody who can see the project and has the web app open. Sent by project-service and
+task-service after a change is saved, in the background. `204`.
 
 ### `GET /internal/tasks/due?from=…&to=…` · task-service
 Assigned, unfinished tasks in live projects with `from ≤ dueAt < to`, soonest first, for due-soon reminders. Contract and

@@ -62,7 +62,7 @@ export function TeamActivityHeatmap({ activity }: { activity: TeamActivity }) {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-baseline gap-3">
-        <span className="text-3xl font-semibold text-ink">{activity.totalEvents.toLocaleString()}</span>
+        <span className="text-4xl font-semibold tracking-tight text-ink">{activity.totalEvents.toLocaleString()}</span>
         <span className="text-sm text-ink-muted">task events</span>
         {change !== null && (
           <span
@@ -84,10 +84,10 @@ export function TeamActivityHeatmap({ activity }: { activity: TeamActivity }) {
           style={{ gridTemplateColumns: `2.75rem repeat(${days.length}, minmax(1.5rem, 1fr))` }}
           onMouseLeave={() => setHovered(null)}
         >
-          {hours.map((hour) => (
+          {hours.map((hour, row) => (
             <Fragment key={hour}>
               <span className="pr-1 text-right text-[11px] leading-6 text-ink-muted tabular-nums">{hourLabel(hour)}</span>
-              {days.map((day) => {
+              {days.map((day, column) => {
                 const iso = toIsoDate(day)
                 const count = lookup.get(`${iso}|${hour}`) ?? 0
                 const detail = `${longDate.format(day)}, ${hourLabel(hour)} — ${count} ${count === 1 ? 'event' : 'events'}`
@@ -96,8 +96,8 @@ export function TeamActivityHeatmap({ activity }: { activity: TeamActivity }) {
                     key={iso}
                     title={detail}
                     onMouseEnter={() => setHovered(detail)}
-                    className="h-6 rounded"
-                    style={{ backgroundColor: HEATMAP_RAMP[intensityStep(count, max)] }}
+                    className="h-6 animate-pop rounded-md transition-transform hover:scale-110"
+                    style={{ backgroundColor: HEATMAP_RAMP[intensityStep(count, max)], animationDelay: `${(row + column) * 25}ms` }}
                   />
                 )
               })}

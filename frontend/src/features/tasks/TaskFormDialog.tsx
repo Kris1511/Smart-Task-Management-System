@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
-import { TASK_PRIORITIES, TASK_STATUSES, type Task } from '../../api/types'
+import { TASK_PRIORITIES, TASK_STATUSES, type Task, type TaskInput } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { SelectField, TextAreaField, TextField } from '../../components/ui/FormField'
 import { LoadingState } from '../../components/ui/States'
+import { minutesToHoursText } from '../../utils/duration'
 import { instantToDueDate, PRIORITY_LABELS, STATUS_LABELS } from '../../utils/format'
 import { useProjectMembers, useProjects } from '../projects/queries'
+import { CompleteAnywayDialog } from './CompleteAnywayDialog'
 import { useCreateTask, useUpdateTask } from './queries'
+import { isWaitingError, statusChoices } from './taskStatus'
 import { toTaskInput, validateTask, type TaskFormErrors, type TaskFormValues } from './taskValidation'
 
 /**
@@ -27,9 +30,12 @@ export function TaskFormDialog({ task, projectId, onClose, onSaved }: { task?: T
     status: task?.status ?? 'TODO',
     priority: task?.priority ?? 'MEDIUM',
     dueDate: task?.dueAt ? instantToDueDate(task.dueAt) : '',
+    estimate: minutesToHoursText(task?.estimatedMinutes),
   })
   const [errors, setErrors] = useState<TaskFormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
+  /** Set while a manager is asked whether to complete a task that still waits for others. */
+  const [waiting, setWaiting] = useState<string | null>(null)
 
   // Projects the user may add tasks to: those they manage and that are not archived.
   const projects = useProjects({ page: 0, size: 100, sort: 'name,asc' })
@@ -44,22 +50,29 @@ export function TaskFormDialog({ task, projectId, onClose, onSaved }: { task?: T
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }))
   }
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault()
-    setFormError(null)
     const validation = validateTask(values, creating)
     setErrors(validation)
     if (Object.keys(validation).length > 0) return
-    const input = toTaskInput(values)
+    void save(toTaskInput(values))
+  }
+
+  const save = async (input: TaskInput, overrideDependencies?: true) => {
+    setFormError(null)
     try {
       onSaved(
         task
-          ? await update.mutateAsync({ id: task.id, input })
+          ? await update.mutateAsync({ id: task.id, input: { ...input, version: task.version, overrideDependencies } })
           : await create.mutateAsync({ ...input, projectId: Number(values.projectId) }),
       )
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
-        setErrors(error.fieldErrors as TaskFormErrors)
+      setWaiting(null)
+      if (isWaitingError(error)) {
+        setWaiting(error.message)
+      } else if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
+        const { estimatedMinutes, dueAt, ...fields } = error.fieldErrors
+        setErrors({ ...fields, estimate: estimatedMinutes, dueDate: dueAt } as TaskFormErrors)
       } else {
         setFormError(error instanceof ApiError ? error.message : 'Something went wrong. Please try again.')
       }
@@ -128,7 +141,7 @@ export function TaskFormDialog({ task, projectId, onClose, onSaved }: { task?: T
         </SelectField>
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="Status" name="status" value={values.status} onChange={(e) => set('status')(e.target.value)}>
-            {TASK_STATUSES.map((s) => (
+            {(task ? statusChoices(task) : TASK_STATUSES).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABELS[s]}
               </option>
@@ -142,8 +155,12 @@ export function TaskFormDialog({ task, projectId, onClose, onSaved }: { task?: T
             ))}
           </SelectField>
         </div>
-        <TextField label="Due date" name="dueDate" type="date" hint="Due by the end of this day, in your timezone."
-          value={values.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errors.dueDate} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Due date" name="dueDate" type="date" hint="Due by the end of this day, in your timezone."
+            value={values.dueDate} onChange={(e) => set('dueDate')(e.target.value)} error={errors.dueDate} />
+          <TextField label="Estimate (hours)" name="estimate" type="number" min={0} step="any" inputMode="decimal" hint="Optional, e.g. 1.5."
+            value={values.estimate} onChange={(e) => set('estimate')(e.target.value)} error={errors.estimate} />
+        </div>
         <div className="mt-2 flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
@@ -153,6 +170,14 @@ export function TaskFormDialog({ task, projectId, onClose, onSaved }: { task?: T
           </Button>
         </div>
       </form>
+      {waiting && (
+        <CompleteAnywayDialog
+          message={waiting}
+          loading={saving}
+          onConfirm={() => void save(toTaskInput(values), true)}
+          onCancel={() => setWaiting(null)}
+        />
+      )}
     </Dialog>
   )
 }

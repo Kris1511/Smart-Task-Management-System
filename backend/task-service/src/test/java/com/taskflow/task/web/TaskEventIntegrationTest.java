@@ -80,7 +80,7 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		List<TaskNotificationEvent> events = notificationService.awaitEvents(taskId, 5);
 		// A new assignee is told about the assignment only, not also about the other edits in the same save.
 		assertThat(events).extracting(TaskNotificationEvent::kind)
-				.startsWith(Kind.ASSIGNED).endsWith(Kind.UPDATED, Kind.UNASSIGNED);
+				.startsWith(Kind.ASSIGNED).endsWith(Kind.PRIORITY_CHANGED, Kind.UNASSIGNED);
 		assertThat(events.subList(1, 3)).extracting(TaskNotificationEvent::kind)
 				.containsExactlyInAnyOrder(Kind.ASSIGNED, Kind.UNASSIGNED);
 		assertThat(events.subList(1, 3)).allSatisfy(e -> {
@@ -88,7 +88,8 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 			assertThat(e.previousAssigneeUserId()).isEqualTo(employee.getId());
 		});
 		assertThat(events.get(3).assigneeUserId()).isEqualTo(colleague.getId());
-		assertThat(events.get(3).changes()).containsExactly("priority");
+		assertThat(events.get(3)).extracting(TaskNotificationEvent::oldValue, TaskNotificationEvent::newValue)
+				.containsExactly("HIGH", "LOW");
 		assertThat(events.get(4).assigneeUserId()).isNull();
 		assertThat(events.get(4).previousAssigneeUserId()).isEqualTo(colleague.getId());
 	}

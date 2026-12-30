@@ -6,7 +6,7 @@ Five workflows in `.github/workflows`:
 |---|---|---|
 | **CI** (`ci.yml`) | For every pull request | `Backend`: all backend tests. `Frontend`: lint, tests, types, build. `Whole system in containers`: builds the images, starts everything from nothing, runs the browser tests, checks database isolation and the logs. Any failure fails the pull request |
 | **Release** (`release.yml`) | For every change on `main`, or started by hand | The same checks, then publishes exactly the tested images as `ghcr.io/<owner>/<repository>/<service>:<version>`. The version, for example `r12-9560d62`, is the run number and the commit; it never changes afterwards |
-| **Deploy** (`deploy.yml`) | Started by hand, after approval | Backs up the database, puts one published version on the server, checks it, and goes back by itself if it does not work |
+| **Deploy** (`deploy.yml`) | Started by hand, after approval | Backs up the data, puts one published version on the server, checks it, and goes back by itself if it does not work |
 | **Monitor** (`monitor.yml`) | Twice an hour | Looks at the site from outside. When something is wrong it fails, and GitHub sends a mail |
 | **Security scan** (`security.yml`) | Once a week | Looks for known weaknesses in the images of the newest release. When it finds a serious one that has a fix, it fails, and GitHub sends a mail |
 
@@ -16,6 +16,7 @@ On the server:
 Internet ── HTTPS ── Nginx ─┬─ /      ── web app         (container, 127.0.0.1:5173)
                             └─ /api/  ── API gateway     (container, 127.0.0.1:8080)
                                             └── four services ── MySQL, Redis   (Docker networks without a way out)
+                                                 uploaded files: Docker volumes taskflow_task_files, taskflow_project_files
 ```
 
 ## One-time setup
@@ -76,10 +77,14 @@ Change it under *Profile*, then delete that line from the file.
 1. Take the version from the summary of the **Release** run.
 2. Actions → **Deploy** → *Run workflow* → enter the version → approve.
 
-The images are fetched while the old version still runs, and the database is backed up. Then the containers are replaced, which
+The images are fetched while the old version still runs, and databases and uploaded files are backed up. Then the containers are replaced, which
 means **a few minutes without service**: as long as the services need to start. The new version counts as working when all
 containers are healthy, the start page opens, and the API answers through web app and gateway. The workflow shows only the state of
 the containers, not their logs: this repository is public, and so is its output. Logs are on the server.
+
+**If `infrastructure/nginx/taskflow.conf` has changed** (phase A2 did: live updates and uploads), run `server-setup.sh` on the server again
+afterwards, as in step 1 of the setup. A deployment does not touch the server's own Nginx. Until then the app works, but asks for news
+regularly instead of getting them at once, and refuses files over 1 MB.
 
 The five newest versions stay on the server, and always the running and the previous one; older ones are removed.
 
@@ -98,34 +103,45 @@ The five newest versions stay on the server, and always the running and the prev
 
 **The database does not go back.** Migrations only run forward, so every migration must leave the version before it working: add
 columns and tables first, and remove old ones one release later. If data was damaged, restore the backup made before the deployment.
+What an earlier version cannot show after going back is listed in [DATABASE.md](DATABASE.md#going-back).
 
 ## Backup and restore
 
-All four databases are saved together every night at 02:30 (UTC on most servers) and before every deployment, in `/opt/taskflow/backups`.
-Backups of 14 days are kept, and always the newest 7. The name shows time and version: `20261230T023000Z_r12-9560d62.sql.gz`.
+All four databases and the uploaded files are saved together every night at 02:30 (UTC on most servers) and before every deployment, in
+`/opt/taskflow/backups`:
 
-**Copy them to another computer regularly.** On the server they are lost together with the server. They hold personal data, so
+| Name | What |
+|---|---|
+| `20261230T023000Z_r12-9560d62.sql.gz` | The databases. The name shows time and version |
+| `20261230T023000Z_r12-9560d62.files` | The names of the uploaded files that belong to them |
+| `files/` | The uploaded files, each only once for all backups, because their content never changes |
+
+Backups of 14 days are kept, and always the newest 7. An uploaded file goes when no backup needs it any more. So uploaded files take
+about twice their size on the server's disk, at `/var/lib/docker` and here.
+
+**Copy the whole folder to another computer regularly.** On the server it is lost together with the server. It holds personal data, so
 keep the copies protected:
 
 ```bash
 scp -rp root@taskflow.example.com:/opt/taskflow/backups taskflow-backups
 ```
 
-**Restore**, on the server as `deploy` (`sudo -iu deploy`). It asks before it starts, saves the present state first, and replaces all data:
+**Restore**, on the server as `deploy` (`sudo -iu deploy`). It asks before it starts, saves the present state first, replaces all data, and
+brings back the uploaded files that are missing:
 
 ```bash
-bash /opt/taskflow/releases/$(cat /opt/taskflow/current)/infrastructure/scripts/restore.sh /opt/taskflow/backups/<file>
+bash /opt/taskflow/releases/$(cat /opt/taskflow/current)/infrastructure/scripts/restore.sh /opt/taskflow/backups/<file>.sql.gz
 ```
 
 **Server lost:**
 
 1. Set up a new one with `server-setup.sh`, and update `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` on GitHub.
 2. Deploy the version in the name of the backup, or a later one.
-3. Copy the backup to the new server, and give it to the user `deploy`:
+3. Copy the folder with the backups to the new server, and give it to the user `deploy`:
 
    ```bash
-   scp <file> root@taskflow.example.com:/opt/taskflow/backups/
-   ssh root@taskflow.example.com chown deploy: /opt/taskflow/backups/<file>
+   scp -rp taskflow-backups/. root@taskflow.example.com:/opt/taskflow/backups/
+   ssh root@taskflow.example.com chown -R deploy: /opt/taskflow/backups
    ```
 
 4. Restore it, as above.

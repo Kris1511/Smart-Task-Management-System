@@ -12,7 +12,7 @@ import {
   restoreProject,
   updateProject,
 } from '../../api/projects'
-import type { ProjectInput, ProjectQuery, ProjectRole } from '../../api/types'
+import type { ProjectInput, ProjectQuery, ProjectRole, UpdateProjectInput } from '../../api/types'
 import { dashboardKey } from '../dashboard/queries'
 import { tasksKey } from '../tasks/queries'
 
@@ -60,7 +60,7 @@ function useProjectMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult
 
 export const useCreateProject = () => useProjectMutation((input: ProjectInput) => createProject(input))
 export const useUpdateProject = () =>
-  useProjectMutation(({ id, input }: { id: number; input: ProjectInput }) => updateProject(id, input))
+  useProjectMutation(({ id, input }: { id: number; input: UpdateProjectInput }) => updateProject(id, input))
 export const useArchiveProject = () => useProjectMutation((id: number) => archiveProject(id))
 export const useRestoreProject = () => useProjectMutation((id: number) => restoreProject(id))
 export const useAddMember = () =>

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
 import com.taskflow.common.security.Role;
+import com.taskflow.project.api.ProjectMembershipEvent;
+import com.taskflow.project.api.ProjectMembershipEvent.Kind;
 import com.taskflow.support.IntegrationTestSupport;
 import com.taskflow.task.api.UnassignRequest;
 import com.taskflow.testsupport.TestUser;
@@ -47,6 +49,28 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.length()").value(2))
 				.andExpect(jsonPath("$[0].projectRole").value("OWNER"))
 				.andExpect(jsonPath("$[1].userId").value(employee.getId()));
+	}
+
+	@Test
+	void thePersonAndTheTeamHearOfChangesOfTheMembership() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		TestUser second = createUser(Role.PROJECT_MANAGER);
+		long id = createProject(pm, "News");
+		int before = notificationService.changesOf(id);
+		addMember(pm, id, second, "MEMBER");
+		notificationService.awaitChange(id, before);
+		mvc.perform(as(pm, patch("/api/projects/" + id + "/members/" + second.getId()), "{\"projectRole\":\"MANAGER\"}"))
+				.andExpect(status().isOk());
+		// The same role again, and a refused change, are no news.
+		mvc.perform(as(pm, patch("/api/projects/" + id + "/members/" + second.getId()), "{\"projectRole\":\"MANAGER\"}"))
+				.andExpect(status().isOk());
+		mvc.perform(as(pm, delete("/api/projects/" + id + "/members/" + pm.getId()))).andExpect(status().isBadRequest());
+		mvc.perform(as(pm, delete("/api/projects/" + id + "/members/" + second.getId()))).andExpect(status().isNoContent());
+
+		assertThat(notificationService.awaitMembershipEvents(id, 3)).containsExactly(
+				new ProjectMembershipEvent(Kind.ADDED, id, "News", second.getId(), pm.getId(), "MEMBER"),
+				new ProjectMembershipEvent(Kind.ROLE_CHANGED, id, "News", second.getId(), pm.getId(), "MANAGER"),
+				new ProjectMembershipEvent(Kind.REMOVED, id, "News", second.getId(), pm.getId(), null));
 	}
 
 	@Test

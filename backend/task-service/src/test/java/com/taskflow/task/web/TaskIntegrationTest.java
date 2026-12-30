@@ -1,6 +1,7 @@
 package com.taskflow.task.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -180,6 +181,49 @@ class TaskIntegrationTest extends TaskTestSupport {
 				.andExpect(jsonPath("$[1].newValue").value("IN_PROGRESS"))
 				.andExpect(jsonPath("$[1].actor.id").value(assignee.getId()))
 				.andExpect(jsonPath("$[3].newValue").value("IN_REVIEW"));
+	}
+
+	@Test
+	void blockedTasksAreUnblockedBeforeTheyAreDoneAndFinishedOnesReopenedBeforeTheyAreBlocked() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		long projectId = createProject(pm, "Rules");
+		long taskId = createTask(pm, projectId, "Step by step", ",\"status\":\"BLOCKED\"");
+		String url = "/api/tasks/" + taskId;
+
+		mvc.perform(as(pm, get(url))).andExpect(jsonPath("$.allowedStatuses", contains("TODO", "IN_PROGRESS", "IN_REVIEW")));
+		mvc.perform(as(pm, patch(url + "/status"), "{\"status\":\"DONE\"}")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("A blocked task cannot be done. Unblock it first."));
+		mvc.perform(as(pm, patch(url + "/status"), "{\"status\":\"IN_PROGRESS\"}")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.allowedStatuses", contains("TODO", "IN_REVIEW", "DONE", "BLOCKED")));
+		mvc.perform(as(pm, patch(url + "/status"), "{\"status\":\"DONE\"}")).andExpect(status().isOk());
+		mvc.perform(as(pm, put(url), "{\"title\":\"Step by step\",\"status\":\"BLOCKED\",\"priority\":\"LOW\"}"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("A finished task cannot be blocked. Reopen it first."));
+
+		TestUser member = createUser(Role.EMPLOYEE);
+		addMember(pm, projectId, member, "MEMBER");
+		mvc.perform(as(member, get(url))).andExpect(jsonPath("$.allowedStatuses.length()").value(0));
+	}
+
+	@Test
+	void anEditNeverOverwritesWhatSomebodyElseSavedMeanwhile() throws Exception {
+		TestUser pm = createUser(Role.PROJECT_MANAGER);
+		long taskId = createTask(pm, createProject(pm, "Two editors"), "Original", ",\"estimatedMinutes\":60");
+		String url = "/api/tasks/" + taskId;
+		String version = json(mvc.perform(as(pm, get(url))).andReturn(), "$.version");
+		String edit = "{\"title\":\"%s\",\"status\":\"TODO\",\"priority\":\"LOW\",\"estimatedMinutes\":%s,\"version\":" + version + "}";
+
+		mvc.perform(as(pm, put(url), edit.formatted("First", 120))).andExpect(status().isOk())
+				.andExpect(jsonPath("$.estimatedMinutes").value(120));
+		mvc.perform(as(pm, put(url), edit.formatted("Second", 30))).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("This task was changed by someone else. Reload it and make your changes again."));
+		mvc.perform(as(pm, get(url))).andExpect(jsonPath("$.title").value("First"));
+		mvc.perform(as(pm, get(url + "/history")))
+				.andExpect(jsonPath("$[3].type").value("ESTIMATE_CHANGED"))
+				.andExpect(jsonPath("$[3].oldValue").value("60"))
+				.andExpect(jsonPath("$[3].newValue").value("120"));
+		mvc.perform(as(pm, put(url), "{\"title\":\"T\",\"status\":\"TODO\",\"priority\":\"LOW\",\"estimatedMinutes\":0}"))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("estimatedMinutes"));
 	}
 
 	@Test

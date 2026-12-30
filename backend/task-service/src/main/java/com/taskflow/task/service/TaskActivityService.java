@@ -22,20 +22,15 @@ import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.error.Exceptions.BadRequestException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.project.api.ProjectDirectory;
-import com.taskflow.task.dto.TaskDtos.CommentResponse;
 import com.taskflow.task.dto.TaskDtos.ProjectProgress;
 import com.taskflow.task.dto.TaskDtos.TaskEventResponse;
-import com.taskflow.task.entity.TaskComment;
 import com.taskflow.task.entity.TaskEvent;
 import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.entity.TaskStatus;
-import com.taskflow.task.repository.TaskCommentRepository;
 import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
-import com.taskflow.task.api.TaskNotificationEvent.Kind;
-import com.taskflow.task.service.TaskService.Loaded;
 
-/** Comments (FR-06), history and per-project progress. Same access rules as {@link TaskService}. */
+/** History and per-project progress. Same access rules as {@link TaskService}. */
 @Service
 public class TaskActivityService {
 
@@ -43,19 +38,17 @@ public class TaskActivityService {
 
 	private final TaskService taskService;
 	private final TaskRepository tasks;
-	private final TaskCommentRepository comments;
 	private final TaskEventRepository events;
 	private final ProjectDirectory projects;
 	private final UserDirectory users;
 	private final ProjectCache cache;
 	private final CacheProperties ttl;
 
-	public TaskActivityService(TaskService taskService, TaskRepository tasks, TaskCommentRepository comments,
-			TaskEventRepository events, ProjectDirectory projects, UserDirectory users,
+	public TaskActivityService(TaskService taskService, TaskRepository tasks, TaskEventRepository events,
+			 ProjectDirectory projects, UserDirectory users,
 			ProjectCache cache, CacheProperties ttl) {
 		this.taskService = taskService;
 		this.tasks = tasks;
-		this.comments = comments;
 		this.events = events;
 		this.projects = projects;
 		this.users = users;
@@ -63,26 +56,7 @@ public class TaskActivityService {
 		this.ttl = ttl;
 	}
 
-	@Transactional(readOnly = true)
-	public List<CommentResponse> comments(long taskId, CurrentUser actor) {
-		taskService.load(taskId, actor);
-		List<TaskComment> rows = comments.findByTaskIdOrderByCreatedAtAscIdAsc(taskId);
-		Map<Long, UserSummary> people = users.findByIds(rows.stream().map(TaskComment::getAuthorUserId).distinct().toList());
-		return rows.stream().map(c -> toResponse(c, people)).toList();
-	}
-
-	/** Anyone who can view the task may comment, unless its project is archived. */
-	@Transactional
-	public CommentResponse addComment(long taskId, String body, CurrentUser actor) {
-		Loaded loaded = taskService.load(taskId, actor);
-		TaskService.requireWritable(loaded);
-		TaskComment comment = comments.saveAndFlush(new TaskComment(taskId, actor.id(), body.trim(), taskService.now()));
-		cache.projectChanged(loaded.task().getProjectId());
-		taskService.notify(Kind.COMMENTED, loaded.task(), actor, null, null, comment.getBody(), List.of());
-		return toResponse(comment, users.findByIds(List.of(actor.id())));
-	}
-
-	/** Oldest first. Assignee values are returned as names. */
+	/** Oldest first. People are returned as names. */
 	@Transactional(readOnly = true)
 	public List<TaskEventResponse> history(long taskId, CurrentUser actor) {
 		taskService.load(taskId, actor);
@@ -90,7 +64,7 @@ public class TaskActivityService {
 		Set<Long> userIds = new HashSet<>();
 		for (TaskEvent e : rows) {
 			userIds.add(e.getActorUserId());
-			if (e.getType() == TaskEventType.ASSIGNEE_CHANGED) {
+			if (namesPeople(e)) {
 				addId(userIds, e.getOldValue());
 				addId(userIds, e.getNewValue());
 			}
@@ -99,7 +73,7 @@ public class TaskActivityService {
 		return rows.stream().map(e -> {
 			String oldValue = e.getOldValue();
 			String newValue = e.getNewValue();
-			if (e.getType() == TaskEventType.ASSIGNEE_CHANGED) {
+			if (namesPeople(e)) {
 				oldValue = name(oldValue, people);
 				newValue = name(newValue, people);
 			}
@@ -145,9 +119,8 @@ public class TaskActivityService {
 		}).collect(Collectors.toMap(ProjectProgress::projectId, Function.identity()));
 	}
 
-	private static CommentResponse toResponse(TaskComment c, Map<Long, UserSummary> people) {
-		return new CommentResponse(c.getId(), TaskService.person(c.getAuthorUserId(), people), c.getBody(),
-				c.getCreatedAt());
+	private static boolean namesPeople(TaskEvent e) {
+		return e.getType() == TaskEventType.ASSIGNEE_CHANGED || e.getType() == TaskEventType.COMMENT_DELETED;
 	}
 
 	private static void addId(Set<Long> ids, String value) {

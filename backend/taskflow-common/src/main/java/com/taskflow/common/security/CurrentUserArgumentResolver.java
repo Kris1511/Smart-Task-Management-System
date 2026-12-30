@@ -39,7 +39,11 @@ public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolve
 		if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
 			throw new InsufficientAuthenticationException("Authentication required");
 		}
-		// Subject and role were validated by JwtConfig's decoder.
+		return from(jwt);
+	}
+
+	/** The caller named in a token that {@link JwtConfig}'s decoder has validated, subject and role included. */
+	public static CurrentUser from(Jwt jwt) {
 		return new CurrentUser(Long.parseLong(jwt.getSubject()), Role.valueOf(jwt.getClaimAsString(JwtClaims.ROLE)));
 	}
 }

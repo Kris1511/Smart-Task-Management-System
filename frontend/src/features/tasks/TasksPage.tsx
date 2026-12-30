@@ -1,14 +1,7 @@
 import { Columns3, List, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
-import {
-  TASK_PRIORITIES,
-  TASK_STATUSES,
-  type Task,
-  type TaskPriority,
-  type TaskQuery,
-  type TaskStatus,
-} from '../../api/types'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { TASK_PRIORITIES, TASK_STATUSES, type Task, type TaskQuery } from '../../api/types'
 import { PriorityBadge, StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -20,14 +13,20 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../utils/cn'
 import { PRIORITY_LABELS, STATUS_LABELS, startOfLocalDay } from '../../utils/format'
 import { useAuth } from '../auth/AuthContext'
+import { useLiveConnected } from '../notifications/liveStatus'
 import { useProjects } from '../projects/queries'
+import { useTeam } from '../team/queries'
 import { useTasks } from './queries'
-import { DueDate, TaskStatusSelect } from './TaskBits'
+import { DueDate, TaskFlags, TaskStatusSelect, TaskTitle } from './TaskBits'
+import { TaskBoard } from './TaskBoard'
 import { TaskFormDialog } from './TaskFormDialog'
+import { TaskTabs } from './TaskTabs'
 
 const PAGE_SIZE = 20
 /** The board shows one page of this size; it says so when there are more. */
 const BOARD_SIZE = 100
+/** People working on the same board see each other's changes after at most this long. */
+const BOARD_REFRESH_MS = 30_000
 
 type Sort = NonNullable<TaskQuery['sort']>
 const SORT_OPTIONS: Array<{ value: Sort; label: string }> = [
@@ -63,7 +62,7 @@ function oneOf<T extends string>(values: readonly T[], value: string | null): T 
  * Filters live in the URL, so links such as `/tasks?projectId=3` and the header search work.
  */
 export function TasksPage({ mine = false }: { mine?: boolean }) {
-  const { hasRole } = useAuth()
+  const { state, hasRole } = useAuth()
   const canCreate = hasRole('ADMIN', 'PROJECT_MANAGER')
   const navigate = useNavigate()
   const location = useLocation()
@@ -138,8 +137,11 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
     size: board ? BOARD_SIZE : PAGE_SIZE,
     sort,
   }
-  const tasks = useTasks(query)
+  const live = useLiveConnected()
+  const tasks = useTasks(query, { refreshMs: board && !live ? BOARD_REFRESH_MS : undefined })
   const projects = useProjects({ page: 0, size: 100, sort: 'name,asc' })
+  const team = useTeam({ page: 0, size: 100, sort: 'name,asc', projectId }, !mine)
+  const people = (team.data?.content ?? []).filter((p) => p.userId !== state.user?.id)
 
   const filtersActive = Boolean(urlQ || projectId || (!board && status) || priority || (!mine && assignee) || due)
   const title = mine ? 'My tasks' : 'Tasks'
@@ -160,13 +162,8 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
       <SuccessNotice message={notice} onDismiss={() => setNotice(null)} />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Task lists" className="flex gap-1 rounded-lg border border-line bg-surface p-1">
-          <TabLink to="/tasks" end>
-            All tasks
-          </TabLink>
-          <TabLink to="/tasks/my">My tasks</TabLink>
-        </nav>
-        <div role="group" aria-label="View" className="flex gap-1 rounded-lg border border-line bg-surface p-1">
+        <TaskTabs />
+        <div role="group" aria-label="View" className="flex gap-1 rounded-full bg-surface p-1 shadow-card">
           <ViewButton active={!board} onClick={() => update({ view: null }, false)} icon={<List className="h-4 w-4" />}>
             List
           </ViewButton>
@@ -215,6 +212,16 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
               <option value="">Anyone</option>
               <option value="me">Me</option>
               <option value="unassigned">Unassigned</option>
+              {people.map((p) => (
+                <option key={p.userId} value={p.userId}>
+                  {p.fullName}
+                  {p.active ? '' : ' (inactive)'}
+                </option>
+              ))}
+              {/* A person from a link who is not in the list (yet) still shows as selected. */}
+              {/^\d+$/.test(assignee) && !people.some((p) => String(p.userId) === assignee) && (
+                <option value={assignee}>{Number(assignee) === state.user?.id ? state.user.fullName : `Person #${assignee}`}</option>
+              )}
             </FilterSelect>
           )}
           <FilterSelect label="Due" value={due ?? ''} onChange={(v) => update({ due: v || null })}>
@@ -293,23 +300,6 @@ export function TasksPage({ mine = false }: { mine?: boolean }) {
   )
 }
 
-function TabLink({ to, end, children }: { to: string; end?: boolean; children: string }) {
-  return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        cn(
-          'rounded-md px-3 py-1.5 text-sm font-medium',
-          isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-canvas hover:text-ink',
-        )
-      }
-    >
-      {children}
-    </NavLink>
-  )
-}
-
 function ViewButton({ active, onClick, icon, children }: { active: boolean; onClick: () => void; icon: ReactNode; children: string }) {
   return (
     <button
@@ -317,8 +307,8 @@ function ViewButton({ active, onClick, icon, children }: { active: boolean; onCl
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium',
-        active ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-canvas hover:text-ink',
+        'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition-colors duration-200',
+        active ? 'bg-brand-500 text-on-brand' : 'text-ink-muted hover:bg-canvas hover:text-ink',
       )}
     >
       <span aria-hidden="true">{icon}</span>
@@ -327,19 +317,21 @@ function ViewButton({ active, onClick, icon, children }: { active: boolean; onCl
   )
 }
 
-function TaskTitle({ task }: { task: Task }) {
-  return (
-    <div className="min-w-0">
-      <Link to={`/tasks/${task.id}`} className="font-medium break-words text-ink hover:text-brand-600 hover:underline">
-        {task.title}
-      </Link>
-      <p className="truncate text-xs text-ink-muted">{task.project.name}</p>
-    </div>
-  )
-}
-
 const columns: Column<Task>[] = [
-  { key: 'title', header: 'Task', render: (t) => <div className="max-w-md"><TaskTitle task={t} /></div> },
+  {
+    key: 'title',
+    header: 'Task',
+    render: (t) => (
+      <div className="max-w-md">
+        <TaskTitle task={t} />
+        {(t.openDependencies > 0 || t.recurringTaskId) && (
+          <div className="mt-1 flex items-center gap-2">
+            <TaskFlags task={t} />
+          </div>
+        )}
+      </div>
+    ),
+  },
   {
     key: 'assignee',
     header: 'Assignee',
@@ -350,47 +342,3 @@ const columns: Column<Task>[] = [
   { key: 'priority', header: 'Priority', render: (t) => <PriorityBadge priority={t.priority} /> },
   { key: 'due', header: 'Due', className: 'whitespace-nowrap', render: (t) => <DueDate task={t} /> },
 ]
-
-/** Kanban-style board: one column per status. Status changes use the same control as the list. */
-function TaskBoard({ tasks, total }: { tasks: Task[]; total: number }) {
-  return (
-    <>
-      {total > tasks.length && (
-        <p className="mb-4 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-muted">
-          Showing the first {tasks.length} of {total} tasks. Narrow the filters to see the rest.
-        </p>
-      )}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-        {TASK_STATUSES.map((status: TaskStatus) => {
-          const column = tasks.filter((t) => t.status === status)
-          return (
-            <section key={status} aria-label={`${STATUS_LABELS[status]} (${column.length})`} className="min-w-0 rounded-xl bg-canvas p-3">
-              <h3 className="mb-3 flex items-center justify-between text-sm font-semibold text-ink">
-                <StatusBadge status={status} />
-                <span className="text-ink-muted tabular-nums">{column.length}</span>
-              </h3>
-              <ul className="flex flex-col gap-2">
-                {column.map((t) => (
-                  <li key={t.id} className="rounded-lg border border-line bg-surface p-3 shadow-xs">
-                    <TaskTitle task={t} />
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      <PriorityBadge priority={t.priority as TaskPriority} />
-                      <DueDate task={t} />
-                    </div>
-                    <p className="mt-2 truncate text-xs text-ink-muted">{t.assignee?.fullName ?? 'Unassigned'}</p>
-                    {t.canChangeStatus && (
-                      <div className="mt-2">
-                        <TaskStatusSelect task={t} />
-                      </div>
-                    )}
-                  </li>
-                ))}
-                {column.length === 0 && <li className="py-4 text-center text-xs text-ink-subtle">No tasks</li>}
-              </ul>
-            </section>
-          )
-        })}
-      </div>
-    </>
-  )
-}

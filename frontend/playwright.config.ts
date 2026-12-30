@@ -17,9 +17,10 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
-  // Generous per test, because a laptop on battery runs these three times slower. A step that hangs still fails after 10 s.
-  timeout: 180_000,
-  expect: { timeout: 10_000 },
+  // Generous, because a laptop that is busy or on battery runs these many times slower. One step may take twice the 15 s that the
+  // web app itself allows for a request (src/api/client.ts); with less, a slow computer looks like a fault.
+  timeout: 300_000,
+  expect: { timeout: 30_000 },
   reporter: 'list',
   use: {
     baseURL: process.env.E2E_BASE_URL,

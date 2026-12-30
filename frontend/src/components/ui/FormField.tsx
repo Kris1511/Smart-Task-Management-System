@@ -2,7 +2,7 @@ import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttribu
 import { cn } from '../../utils/cn'
 
 const CONTROL =
-  'w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-ink-subtle transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:bg-page disabled:text-ink-subtle'
+  'w-full rounded-lg border bg-surface px-3.5 text-sm text-ink placeholder:text-ink-subtle transition focus:outline-none focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 disabled:bg-page disabled:text-ink-subtle'
 
 interface FieldShellProps {
   label: string

@@ -15,8 +15,16 @@ public final class TeamDtos {
 	public record MemberProject(long id, String name, String projectRole) {
 	}
 
-	/** {@code openTasks}/{@code overdueTasks} count only tasks in the projects the caller can see (or the chosen one). */
+	/**
+	 * Everything is counted only in the projects the caller can see (or the chosen one).
+	 *
+	 * @param openTasks            tasks that are not finished, the overdue ones included
+	 * @param completedTasks       finished in the last 30 days
+	 * @param estimatedMinutes     the estimates of the open tasks added up
+	 * @param tasksWithoutEstimate open tasks that are missing in {@code estimatedMinutes}
+	 */
 	public record TeamMember(long userId, String fullName, String email, String jobTitle, Role role, boolean active,
-			List<MemberProject> projects, long openTasks, long overdueTasks, WorkloadStatus workload) {
+			List<MemberProject> projects, long openTasks, long overdueTasks, long completedTasks, long estimatedMinutes,
+			long tasksWithoutEstimate, WorkloadStatus workload) {
 	}
 }

@@ -157,6 +157,76 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
 	}
 
 	@Test
+	void aNotificationCanBeMarkedAsUnreadAgain() throws Exception {
+		send(assigned(taskId, "One", pm, employee));
+		long id = jdbc.queryForObject("SELECT id FROM notifications WHERE recipient_user_id = ?", Long.class, employee.getId());
+		mvc.perform(as(employee, patch("/api/notifications/" + id + "/read"))).andExpect(status().isOk());
+
+		mvc.perform(as(colleague, patch("/api/notifications/" + id + "/unread"))).andExpect(status().isNotFound());
+		assertThat(unread(employee)).isZero();
+		for (int i = 0; i < 2; i++) { // the second time changes nothing
+			mvc.perform(as(employee, patch("/api/notifications/" + id + "/unread")))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.read").value(false));
+		}
+		assertThat(unread(employee)).isEqualTo(1);
+	}
+
+	@Test
+	void aNewPriorityHasItsOwnNotification() throws Exception {
+		send(new TaskNotificationEvent(Kind.PRIORITY_CHANGED, taskId, "Fix bug", pm.getId(), employee.getId(), null, pm.getId(),
+				"LOW", "URGENT", List.of()));
+		mvc.perform(as(employee, get("/api/notifications")))
+				.andExpect(jsonPath("$.totalElements").value(1))
+				.andExpect(jsonPath("$.content[0].type").value("TASK_PRIORITY_CHANGED"))
+				.andExpect(jsonPath("$.content[0].message")
+						.value(pm.getFullName() + " changed the priority of “Fix bug” from Low to Urgent."));
+	}
+
+	@Test
+	void mentionedPeopleGetOneNotificationAndNotTheOneAboutTheComment() throws Exception {
+		// The colleague comments and mentions the assignee, a person without a part in the task, and themselves.
+		TestUser guest = createUser(Role.EMPLOYEE);
+		send(new TaskNotificationEvent(Kind.COMMENTED, taskId, "Fix bug", colleague.getId(), employee.getId(), null, pm.getId(),
+				null, "@A and @B, please look.", List.of(), List.of(employee.getId(), guest.getId(), colleague.getId())));
+
+		for (TestUser mentioned : List.of(employee, guest)) {
+			mvc.perform(as(mentioned, get("/api/notifications")))
+					.andExpect(jsonPath("$.totalElements").value(1))
+					.andExpect(jsonPath("$.content[0].type").value("TASK_MENTIONED"))
+					.andExpect(jsonPath("$.content[0].message").value(
+							colleague.getFullName() + " mentioned you on “Fix bug”: “@A and @B, please look.”"));
+		}
+		mvc.perform(as(pm, get("/api/notifications")))
+				.andExpect(jsonPath("$.totalElements").value(1))
+				.andExpect(jsonPath("$.content[0].type").value("TASK_COMMENTED"));
+		assertThat(total(colleague)).isZero();
+
+		// Added to the comment later: only the person who was added hears of it.
+		TestUser added = createUser(Role.EMPLOYEE);
+		send(new TaskNotificationEvent(Kind.MENTIONED, taskId, "Fix bug", colleague.getId(), employee.getId(), null, pm.getId(),
+				null, "@C too.", List.of(), List.of(added.getId())));
+		assertThat(total(added)).isEqualTo(1);
+		assertThat(total(employee)).isEqualTo(1);
+		assertThat(total(pm)).isEqualTo(1);
+	}
+
+	@Test
+	void anOverdueTaskIsReportedOnceAndNotForDaysPast() throws Exception {
+		dueTasks.put(new DueTask(taskId, "Late", employee.getId(), Instant.now().minus(1, ChronoUnit.HOURS)));
+		dueTasks.put(new DueTask(newTaskId(), "Long ago", employee.getId(), Instant.now().minus(6, ChronoUnit.DAYS)));
+
+		reminders.sendOverdueNotices();
+		reminders.sendOverdueNotices();
+
+		mvc.perform(as(employee, get("/api/notifications")))
+				.andExpect(jsonPath("$.totalElements").value(1))
+				.andExpect(jsonPath("$.content[0].type").value("TASK_OVERDUE"))
+				.andExpect(jsonPath("$.content[0].message").value("“Late” is overdue."))
+				.andExpect(jsonPath("$.content[0].referenceId").value(taskId));
+	}
+
+	@Test
 	void notificationsAreNewestFirstAndPaged() throws Exception {
 		send(assigned(taskId, "First", pm, employee));
 		send(assigned(newTaskId(), "Second", pm, employee));
@@ -222,7 +292,7 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
 	void usersChooseWhichOptionalTypesTheyReceive() throws Exception {
 		mvc.perform(as(employee, get("/api/notifications/preferences")))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(6))
+				.andExpect(jsonPath("$.length()").value(12))
 				.andExpect(jsonPath("$[0].type").value("TASK_ASSIGNED"))
 				.andExpect(jsonPath("$[0].optional").value(false))
 				.andExpect(jsonPath("$[?(@.enabled == false)]").isEmpty());
@@ -257,7 +327,7 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
 		mvc.perform(as(employee, put("/api/notifications/preferences"),
 				"{\"preferences\":[{\"type\":\"TASK_ASSIGNED\",\"enabled\":false}]}"))
 				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.message").value("Assignment notifications cannot be switched off."));
+				.andExpect(jsonPath("$.message").value("Notifications about assignments and project membership cannot be switched off."));
 		mvc.perform(as(employee, put("/api/notifications/preferences"),
 				"{\"preferences\":[{\"type\":\"NOT_A_TYPE\",\"enabled\":false}]}"))
 				.andExpect(status().isBadRequest());

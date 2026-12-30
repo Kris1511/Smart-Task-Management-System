@@ -56,6 +56,19 @@ export async function expectUnread(page: Page, count: number) {
   }).toPass({ timeout: 30_000 })
 }
 
+/** Collects script errors, console errors and refused requests of the page from now on. */
+export function watchForProblems(page: Page): string[] {
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(message.text())
+  })
+  page.on('response', (response) => {
+    if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`)
+  })
+  return problems
+}
+
 export interface ApiAnswer {
   status: number
   text: string

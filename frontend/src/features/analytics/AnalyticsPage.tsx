@@ -67,8 +67,8 @@ function AnalyticsContent({ data, dimmed, busy }: { data: AnalyticsSummary; dimm
 
   return (
     // While new filters load, the previous figures stay on screen, dimmed.
-    <div className={cn('grid grid-cols-1 gap-4 transition-opacity xl:grid-cols-12', dimmed && 'opacity-60')} aria-busy={busy || undefined}>
-      <Card className="xl:col-span-12" aria-label="Period totals">
+    <div className={cn('stagger grid grid-cols-1 gap-4 transition-opacity xl:grid-cols-12', dimmed && 'opacity-60')} aria-busy={busy || undefined}>
+      <Card tone="dark" className="xl:col-span-12" aria-label="Period totals">
         <PeriodTotals totals={data.totals} label="Period totals" />
       </Card>
 

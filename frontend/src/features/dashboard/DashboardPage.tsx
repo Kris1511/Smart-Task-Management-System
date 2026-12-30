@@ -88,8 +88,8 @@ export function DashboardPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-8" aria-label="Key metrics">
+      <div className="stagger grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Card tone="dark" className="xl:col-span-8" aria-label="Key metrics">
           <KpiCards kpis={data.kpis} />
         </Card>
 

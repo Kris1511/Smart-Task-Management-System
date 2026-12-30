@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -17,15 +18,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.taskflow.task.api.ProjectTaskCounts;
 import com.taskflow.task.api.ProjectTimestamp;
+import com.taskflow.task.api.TaskEffort;
 import com.taskflow.task.api.TaskRecord;
 import com.taskflow.task.api.TaskStatistics;
 import com.taskflow.task.api.TaskStatisticsSnapshot;
 import com.taskflow.task.api.TaskStatisticsSnapshot.AssigneeLoad;
+import com.taskflow.task.api.TimeSpent;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 import com.taskflow.task.repository.TaskCommentRepository;
 import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
+import com.taskflow.task.repository.TaskTimeEntryRepository;
 
 @Service
 @Transactional(readOnly = true)
@@ -36,11 +40,14 @@ public class TaskStatisticsService implements TaskStatistics {
 	private final TaskRepository tasks;
 	private final TaskEventRepository events;
 	private final TaskCommentRepository comments;
+	private final TaskTimeEntryRepository timeEntries;
 
-	public TaskStatisticsService(TaskRepository tasks, TaskEventRepository events, TaskCommentRepository comments) {
+	public TaskStatisticsService(TaskRepository tasks, TaskEventRepository events, TaskCommentRepository comments,
+			TaskTimeEntryRepository timeEntries) {
 		this.tasks = tasks;
 		this.events = events;
 		this.comments = comments;
+		this.timeEntries = timeEntries;
 	}
 
 	@Override
@@ -84,9 +91,21 @@ public class TaskStatisticsService implements TaskStatistics {
 			return loads;
 		}
 		for (TaskRepository.AssigneeTotal a : tasks.countOpenByAssignee(projectIds, now)) {
-			loads.put(a.getUserId(), new AssigneeLoad(a.getOpen(), a.getOverdue() == null ? 0 : a.getOverdue()));
+			loads.put(a.getUserId(), new AssigneeLoad(a.getOpen(), orZero(a.getOverdue()), orZero(a.getEstimatedMinutes()),
+					a.getOpen() - a.getWithEstimate()));
 		}
 		return loads;
+	}
+
+	@Override
+	public Map<Long, Long> completedByAssignee(Collection<Long> projectIds, Instant since) {
+		return projectIds.isEmpty() ? Map.of()
+				: tasks.countCompletedByAssignee(projectIds, since).stream().collect(Collectors.toMap(
+						TaskRepository.AssigneeCount::getUserId, TaskRepository.AssigneeCount::getTasks));
+	}
+
+	private static long orZero(Long sum) {
+		return sum == null ? 0 : sum;
 	}
 
 	@Override
@@ -135,6 +154,21 @@ public class TaskStatisticsService implements TaskStatistics {
 						t.getPriority().name(), t.getAssigneeUserId(), t.getReporterUserId(), t.getCreatedAt(),
 						t.getDueAt(), t.getCompletedAt()))
 				.toList();
+	}
+
+	@Override
+	public List<TimeSpent> timeSpent(Collection<Long> projectIds, Instant from, Instant to) {
+		return projectIds.isEmpty() ? List.of()
+				: timeEntries.sumByTaskAndUser(projectIds, from, to).stream()
+						.map(t -> new TimeSpent(t.getProjectId(), t.getTaskId(), t.getUserId(), t.getSeconds())).toList();
+	}
+
+	@Override
+	public Map<Long, TaskEffort> effort(Collection<Long> taskIds) {
+		return taskIds.isEmpty() ? Map.of()
+				: timeEntries.findEffort(taskIds).stream().collect(Collectors.toMap(TaskTimeEntryRepository.TaskEffort::getTaskId,
+						e -> new TaskEffort(e.getTaskId(), e.getTitle(), e.getEstimatedMinutes(),
+								e.getSeconds() == null ? 0 : e.getSeconds())));
 	}
 
 	@Override

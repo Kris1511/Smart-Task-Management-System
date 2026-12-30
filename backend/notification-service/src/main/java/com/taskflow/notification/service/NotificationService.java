@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -18,6 +19,7 @@ import com.taskflow.notification.dto.NotificationDtos.MarkAllReadResult;
 import com.taskflow.notification.dto.NotificationDtos.NotificationResponse;
 import com.taskflow.notification.dto.NotificationDtos.UnreadCount;
 import com.taskflow.notification.entity.Notification;
+import com.taskflow.notification.live.LiveUpdates.UnreadCountChanged;
 import com.taskflow.notification.repository.NotificationRepository;
 
 /**
@@ -30,10 +32,12 @@ public class NotificationService {
 	private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt");
 
 	private final NotificationRepository notifications;
+	private final ApplicationEventPublisher publisher;
 	private final Clock clock;
 
-	public NotificationService(NotificationRepository notifications, Clock clock) {
+	public NotificationService(NotificationRepository notifications, ApplicationEventPublisher publisher, Clock clock) {
 		this.notifications = notifications;
+		this.publisher = publisher;
 		this.clock = clock;
 	}
 
@@ -53,18 +57,33 @@ public class NotificationService {
 
 	@Transactional
 	public NotificationResponse markRead(long id, CurrentUser actor) {
-		Notification notification = notifications.findByIdAndRecipientUserId(id, actor.id())
-				.orElseThrow(() -> new NotFoundException("Notification not found."));
+		Notification notification = own(id, actor);
 		notification.markRead(Instant.now(clock));
+		publisher.publishEvent(new UnreadCountChanged(actor.id()));
+		return toResponse(notification);
+	}
+
+	@Transactional
+	public NotificationResponse markUnread(long id, CurrentUser actor) {
+		Notification notification = own(id, actor);
+		notification.markUnread();
+		publisher.publishEvent(new UnreadCountChanged(actor.id()));
 		return toResponse(notification);
 	}
 
 	@Transactional
 	public MarkAllReadResult markAllRead(CurrentUser actor) {
-		return new MarkAllReadResult(notifications.markAllRead(actor.id(), Instant.now(clock)));
+		int updated = notifications.markAllRead(actor.id(), Instant.now(clock));
+		publisher.publishEvent(new UnreadCountChanged(actor.id()));
+		return new MarkAllReadResult(updated);
 	}
 
-	static NotificationResponse toResponse(Notification n) {
+	private Notification own(long id, CurrentUser actor) {
+		return notifications.findByIdAndRecipientUserId(id, actor.id())
+				.orElseThrow(() -> new NotFoundException("Notification not found."));
+	}
+
+	public static NotificationResponse toResponse(Notification n) {
 		return new NotificationResponse(n.getId(), n.getType(), n.getTitle(), n.getMessage(), n.getReferenceType(),
 				n.getReferenceId(), n.isRead(), n.getCreatedAt());
 	}

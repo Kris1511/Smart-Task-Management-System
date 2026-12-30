@@ -18,6 +18,7 @@ import jakarta.persistence.Table;
 public class Notification {
 
 	public static final String REFERENCE_TASK = "TASK";
+	public static final String REFERENCE_PROJECT = "PROJECT";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -76,6 +77,11 @@ public class Notification {
 			read = true;
 			readAt = at;
 		}
+	}
+
+	public void markUnread() {
+		read = false;
+		readAt = null;
 	}
 
 	public Long getId() {

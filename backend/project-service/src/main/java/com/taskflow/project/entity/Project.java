@@ -124,4 +124,9 @@ public class Project extends AuditedEntity {
 	public Instant getDeletedAt() {
 		return deletedAt;
 	}
+
+	/** Goes up with every change. */
+	public long getVersion() {
+		return version;
+	}
 }

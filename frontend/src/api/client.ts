@@ -78,6 +78,22 @@ export function refreshSession(): Promise<LoginResponse> {
 }
 
 /**
+ * {@link refreshSession}, and the rest of the app hears of the result: the user's data or, if the server refused, that
+ * the session is over.
+ */
+export async function renewSession(): Promise<LoginResponse> {
+  let session: LoginResponse
+  try {
+    session = await refreshSession()
+  } catch (error) {
+    if (!isTemporaryFailure(error)) sessionHandlers?.onExpired()
+    throw error
+  }
+  sessionHandlers?.onRefreshed(session)
+  return session
+}
+
+/**
  * True when the server could not be reached or could not answer right now, as opposed to refusing the request.
  * A session that could not be renewed for such a reason may still be valid, so it must not be ended.
  */
@@ -106,13 +122,10 @@ apiClient.interceptors.response.use(
 
     let session: LoginResponse
     try {
-      session = await refreshSession()
+      session = await renewSession()
     } catch (refreshError) {
-      if (isTemporaryFailure(refreshError)) throw refreshError
-      sessionHandlers?.onExpired()
-      throw apiError
+      throw isTemporaryFailure(refreshError) ? refreshError : apiError
     }
-    sessionHandlers?.onRefreshed(session)
     config._retried = true
     config.headers.set('Authorization', `Bearer ${session.accessToken}`)
     return apiClient.request(config)
@@ -169,6 +182,8 @@ function defaultMessage(status: number): string {
       return 'The requested item was not found.'
     case 409:
       return 'This change conflicts with the current data.'
+    case 413:
+      return 'The file is too large.'
     default:
       return status >= 500 ? 'The server encountered an error. Please try again later.' : 'Request failed.'
   }

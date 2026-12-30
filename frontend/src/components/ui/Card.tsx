@@ -1,8 +1,13 @@
 import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '../../utils/cn'
 
-export function Card({ className, ...rest }: HTMLAttributes<HTMLElement>) {
-  return <section className={cn('rounded-card border border-line bg-surface p-5', className)} {...rest} />
+const TONES = {
+  white: 'bg-surface shadow-card',
+  dark: 'tone-dark shadow-card',
+}
+
+export function Card({ tone = 'white', className, ...rest }: HTMLAttributes<HTMLElement> & { tone?: keyof typeof TONES }) {
+  return <section className={cn('animate-rise rounded-card p-5', TONES[tone], className)} {...rest} />
 }
 
 export function CardHeader({
@@ -20,7 +25,7 @@ export function CardHeader({
   return (
     <div className="mb-4 flex items-start justify-between gap-3">
       <div>
-        <h2 id={titleId} className="text-base font-semibold text-ink">
+        <h2 id={titleId} className="text-lg font-semibold tracking-tight text-ink">
           {title}
         </h2>
         {subtitle && <p className="mt-0.5 text-sm text-ink-muted">{subtitle}</p>}

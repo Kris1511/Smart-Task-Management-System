@@ -16,22 +16,22 @@ export interface StatTile {
 /** Row of headline numbers. Values use proportional figures (they stand alone, not in a column). */
 export function StatTiles({ tiles, label }: { tiles: StatTile[]; label: string }) {
   return (
-    <ul className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label={label}>
+    <ul className="stagger grid grid-cols-2 gap-3 md:grid-cols-4" aria-label={label}>
       {tiles.map((tile) => {
         const available = tile.available ?? true
         return (
           <li
             key={tile.label}
             className={cn(
-              'flex min-h-28 flex-col justify-center rounded-xl border px-4 py-4 text-center',
-              tile.alert ? 'border-critical/20 bg-critical/5' : 'border-transparent bg-brand-50',
+              'tone-light flex min-h-32 animate-rise flex-col justify-center rounded-xl px-4 py-4 text-center transition-transform duration-300 ease-out-soft hover:-translate-y-1',
+              tile.alert ? 'bg-white ring-2 ring-critical/60 ring-inset' : 'bg-gradient-to-br from-[#e9e9ea] to-[#cfcfd1]',
             )}
           >
-            <p className={cn('font-semibold text-ink', available ? 'text-3xl' : 'text-base text-ink-muted')}>
+            <p className={cn('font-semibold text-ink', available ? 'text-4xl tracking-tight' : 'text-base text-ink-muted')}>
               {tile.value}
               {tile.unit && <span className="ml-1 text-sm font-medium text-ink-muted">{tile.unit}</span>}
             </p>
-            <p className="mt-1 flex items-center justify-center gap-1 text-xs text-ink-muted">
+            <p className="mt-1 flex items-center justify-center gap-1 text-xs font-medium text-ink">
               {tile.alert && <AlertTriangle className="h-3.5 w-3.5 text-critical" aria-hidden="true" />}
               {tile.label}
             </p>

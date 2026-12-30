@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -21,6 +22,7 @@ import com.taskflow.common.internal.InternalTokenService;
 import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
 import com.taskflow.notification.api.HttpTaskEventReceiver;
+import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.task.api.TaskNotificationEvent;
 import com.taskflow.task.api.TaskNotificationEvent.Kind;
 import com.taskflow.testsupport.FakeAuthConfiguration;
@@ -51,6 +53,10 @@ public abstract class IntegrationTestSupport {
 	@Autowired
 	protected FakeDueTaskQuery dueTasks;
 
+	/** The project service; the only question it gets from here is who the members of a project are. */
+	@MockitoBean
+	protected ProjectDirectory projects;
+
 	@Autowired
 	protected JdbcTemplate jdbc;
 
@@ -61,7 +67,7 @@ public abstract class IntegrationTestSupport {
 	protected JsonMapper jsonMapper;
 
 	@Autowired
-	private SecurityProperties security;
+	protected SecurityProperties security;
 
 	protected TestUser createUser(Role role) {
 		return directory.add(role, true);

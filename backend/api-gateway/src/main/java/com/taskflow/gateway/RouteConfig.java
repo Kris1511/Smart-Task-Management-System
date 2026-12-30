@@ -3,6 +3,7 @@ package com.taskflow.gateway;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.websocket;
 import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.path;
 
 import java.net.URI;
@@ -10,11 +11,13 @@ import java.net.http.HttpClient;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.servlet.function.RequestPredicates;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
@@ -24,6 +27,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Configuration(proxyBeanMethods = false)
 public class RouteConfig {
 
+	static final String LIVE_NOTIFICATIONS = "/api/notifications/live";
+
 	@Bean
 	RouterFunction<ServerResponse> routes(GatewayProperties properties, GatewayErrors errors) {
 		GatewayProperties.Services services = properties.services();
@@ -31,8 +36,19 @@ public class RouteConfig {
 				.and(service("project", services.project(), errors, "/api/projects/**"))
 				.and(service("task", services.task(), errors, "/api/tasks/**", "/api/dashboard/**", "/api/team/**",
 						"/api/analytics/**", "/api/reports/**"))
+				.and(liveNotifications(services.notification()))
 				.and(service("notification", services.notification(), errors, "/api/notifications/**"))
 				.and(RouterFunctions.route(RequestPredicates.all(), errors::notFound));
+	}
+
+	/** The only WebSocket. The notification service checks who it is; the allowed web pages are in application.yml. */
+	private static RouterFunction<ServerResponse> liveNotifications(URI url) {
+		return route("live").route(path(LIVE_NOTIFICATIONS).and(RequestPredicates.headers(RouteConfig::wantsWebSocket)), websocket())
+				.before(uri(url)).build();
+	}
+
+	private static boolean wantsWebSocket(ServerRequest.Headers headers) {
+		return headers.header(HttpHeaders.UPGRADE).stream().anyMatch("websocket"::equalsIgnoreCase);
 	}
 
 	private static RouterFunction<ServerResponse> service(String name, URI url, GatewayErrors errors, String... paths) {

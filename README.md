@@ -9,6 +9,7 @@ and receive in-app notifications.
 - **Delivery:** Docker Compose, GitHub Actions, Nginx
 
 Requirements: [docs/SRS_v1.0.pdf](docs/SRS_v1.0.pdf) · Plan and phase status: [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) ·
+Advanced features: [docs/ADVANCED_FEATURES_PLAN.md](docs/ADVANCED_FEATURES_PLAN.md) · Database: [docs/DATABASE.md](docs/DATABASE.md) ·
 CI, releases, server, backups and monitoring: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) ·
 Agent rules: [CLAUDE.md](CLAUDE.md)
 
@@ -29,6 +30,9 @@ Agent rules: [CLAUDE.md](CLAUDE.md)
 | 10 — Docker and Ngrok | Done — the whole system starts with one command; see [Run everything in Docker](#run-everything-in-docker) |
 | 11 — CI/CD | Workflows written and rehearsed on a computer; they run on GitHub once they are pushed and the [setup](docs/DEPLOYMENT.md#one-time-setup) is done |
 | 12 — Production readiness | Server setup, HTTPS, firewall, backups, restore and monitoring written and rehearsed on a simulated server; open: a real server and address |
+| A1 — Task management | Done — drag and drop on the board, dependencies, recurring tasks, time tracking with a report, protection against lost changes |
+| A2 — Collaboration | Done — live notifications and boards, comments with mentions, files on tasks and projects, team workload with moving of tasks |
+| A3–A7 — More advanced features | Not started; see the [roadmap](docs/ADVANCED_FEATURES_PLAN.md) |
 
 API contracts: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
@@ -65,7 +69,7 @@ Open http://localhost:5173 and sign in with `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTR
 | See the state | `ps` |
 | Read the logs of one part | `logs -f task-service` |
 | Rebuild after a change | `up -d --build --wait` |
-| Stop, keeping the data | `down` (**never** add `-v`: that deletes the database) |
+| Stop, keeping the data | `down` (**never** add `-v`: that deletes the database and all uploaded files) |
 
 What starts: MySQL, Redis, `db-setup` (creates the services' databases and accounts, then ends), the four services, the gateway
 and the web app. If something does not start, `logs db-setup` and the log of that service name the missing setting.
@@ -183,15 +187,35 @@ MySQL account has no rights there, and what it needs it asks for over HTTP.
 | Service | Asks | While it is down |
 |---|---|---|
 | `auth-service` | – | No sign-in and no session renewal; pages that show people or check accounts answer `503` |
-| `project-service` | `auth-service` for names and accounts; `task-service` to unassign a member who is being removed | Projects, tasks, dashboard, team, analytics and reports answer `503`: access is never assumed |
+| `project-service` | `auth-service` for names and accounts; `task-service` to unassign a member who is being removed; tells `notification-service` what has changed | Projects, tasks, dashboard, team, analytics and reports answer `503`: access is never assumed |
 | `task-service` | `project-service` for access; `auth-service` for names and accounts; sends task events to `notification-service` | Tasks, dashboard, team, analytics and reports answer `503`, and no project member can be removed |
-| `notification-service` | `auth-service` for names and accounts; `task-service` for tasks that are due soon | Everything else works; notifications for changes made meanwhile are lost, due-soon reminders are caught up |
+| `notification-service` | `auth-service` for names and accounts; `task-service` for tasks that are due soon or overdue; `project-service` for who may hear of a change | Everything else works, but nothing arrives live; notifications for changes made meanwhile are lost, due-soon and overdue notices are caught up |
 
 **Calls between services** go to `/internal/**`, which the gateway never forwards, with a short-lived service token signed
 with `INTERNAL_TOKEN_SECRET` (never a user's token). Each attempt waits at most 2 s for the connection and 5 s for the answer,
 with at most two retries, and only where repeating is safe. If the other service does not answer, the request fails with
 `503 SERVICE_UNAVAILABLE`. Notifications are the exception: task events are sent in the background after the task change is
 saved, so a missing notification service never delays or fails the change itself.
+
+### Live updates
+
+An open page keeps a WebSocket to `notification-service`, through the gateway (`/api/notifications/live`, described in the
+[API contracts](docs/API_CONTRACTS.md#live-updates-implemented--a2)). Over it come new notifications, the unread count, and the signal
+"something in project 7 has changed", after which the page loads its data again with its own rights. Without the connection everything
+works as well: the page then asks regularly, and connects again by itself.
+
+The connections are held in the memory of one `notification-service`. A second instance would need a way to pass messages on, for example
+Redis; that is not built.
+
+### Uploaded files
+
+`task-service` and `project-service` each keep the files of their own tasks and projects in a folder of their own, under random names; MySQL
+holds only what is known about them. The folder is `FILES_DIR`, by default `.data/files` in the repository (git-ignored). In Docker these are
+the volumes `taskflow_task_files` and `taskflow_project_files`. If you copy or move your database, take this folder along.
+
+Limits are in `taskflow-files-defaults.yml` in `taskflow-common`: 10 MB per file, 50 files per task or project, and 500 MB that must stay free
+on the disk. Files are checked by their content and only ever sent as downloads. There is **no virus scanner**: treat files from others
+with the same care as those in an email.
 
 ### Cache
 
@@ -236,12 +260,12 @@ shared modules first (`test-run` does not apply to the gateway, which has no dat
 | `taskflow-test-support` | Test helpers: MySQL and Redis containers, test tokens, fake user directory, checks every service must pass | – | – |
 | `api-gateway` | The only public entry point: routes `/api/**` to the services, cross-origin rules, request IDs | 8080 | – |
 | `auth-service` | Users, sign-in, tokens, profiles, user administration | 8081 | `taskflow_auth` |
-| `project-service` | Projects, members, and who may see or manage a project | 8082 | `taskflow_project` |
-| `task-service` | Tasks, comments, history; dashboard, team, analytics and reports | 8083 | `taskflow_task` |
-| `notification-service` | In-app notifications, notification preferences, due-soon reminders | 8084 | `taskflow_notification` |
+| `project-service` | Projects, members, files, and who may see or manage a project | 8082 | `taskflow_project` |
+| `task-service` | Tasks, comments, files, history, dependencies, recurring tasks, time tracking; dashboard, team, analytics and reports | 8083 | `taskflow_task` |
+| `notification-service` | In-app notifications, live connections, notification preferences, due-soon and overdue notices | 8084 | `taskflow_notification` |
 
 Profiles: `dev` (local Docker MySQL, reads root `.env`), `prod` (addresses, databases and secrets from environment variables,
-listed in each module's `application-prod.yml`, in `taskflow-defaults.yml` and in `taskflow-cache-defaults.yml`; if one without a default is missing, the
+listed in each module's `application-prod.yml`, in `taskflow-defaults.yml`, `taskflow-cache-defaults.yml` and `taskflow-files-defaults.yml`; if one without a default is missing, the
 process does not start). Tests use no profile; Testcontainers supplies the database.
 
 Structure — each top-level package is a module; every service holds one, `task-service` two:
@@ -251,11 +275,11 @@ backend/taskflow-common/src/main/java/com/taskflow/
 ├── common/          error handling, correlation IDs, pagination, base entity, Clock,
 │                    security/ (JWT validation, shared SecurityConfig + SecurityRules hook, CurrentUser, Role),
 │                    internal/ (service tokens, /internal/** security, ServiceClient),
-│                    cache/ (ProjectCache)
+│                    cache/ (ProjectCache), files/ (uploaded files: storage, checks, endpoints)
 ├── auth/api/        UserDirectory: how other services look up users, and its HTTP client
 ├── project/api/     ProjectDirectory: project access checks and lookups, and its HTTP client
 ├── task/api/        task events; DueTaskQuery and TaskAssignments (unassign a removed member) with their HTTP clients
-└── notification/api/ TaskEventReceiver: where task events go, and its HTTP client
+└── notification/api/ TaskEventReceiver, ProjectEventReceiver: where events go, and their HTTP clients
 
 backend/api-gateway/src/main/java/com/taskflow/
 └── gateway/         route table (RouteConfig), path check, forwarded headers, CORS, 503/504 for services that do not answer
@@ -264,23 +288,27 @@ backend/auth-service/src/main/java/com/taskflow/
 └── auth/            users, login, token issuing (auth/security), refresh tokens, rate limiting, user administration
 
 backend/project-service/src/main/java/com/taskflow/
-├── config/          clients for the auth and task services
-└── project/         projects, members, access rules (ProjectAccess), internal lookups for the other services
+├── config/          clients for the auth, task and notification services
+└── project/         projects, members, files, access rules (ProjectAccess), internal lookups for the other services
 
 backend/task-service/src/main/java/com/taskflow/
 ├── config/          clients for the auth, project and notification services
-├── task/            tasks, comments, history, progress, sending task events; reads projects only via project.api
+├── task/            tasks, comments, files, history, dependencies, recurring tasks (with the job that creates them), time tracking,
+│                    progress, sending task events; reads projects only via project.api
 └── dashboard/       dashboard, team, analytics and reports; no tables, composed from project.api, task.api and auth.api
 
 backend/notification-service/src/main/java/com/taskflow/
-├── config/          clients for the auth and task services
-└── notification/    turns task events into notifications, due-soon reminders, preferences, read/unread
+├── config/          clients for the auth, task and project services
+└── notification/    turns events into notifications, due-soon and overdue notices, preferences, read/unread, live/ (WebSocket)
 ```
 
 Rules: a module never touches another module's entities or repositories; cross-module IDs are plain columns
 (no cross-module foreign keys), and other modules read users only through `auth.api.UserDirectory`; each service's
 schema is owned by its own Flyway migrations (`src/main/resources/db/migration`, file names prefixed with the module, e.g.
 `V1__auth_create_users.sql`); controllers return DTOs, never entities.
+
+Recurring tasks are created by a job in `task-service` that looks every minute (`taskflow.recurring-tasks` in its
+`application.yml`; no environment variable is needed). It may run on several instances at the same time.
 
 Security: every endpoint requires a valid JWT unless listed as public in
 [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md). Controllers get the caller from a `CurrentUser` parameter
@@ -324,9 +352,13 @@ This starts a complete, separate TaskFlow (temporary MySQL and Redis, the gatewa
 database, made-up passwords and its own ports (13307, 15173, 16379, 18080–18084). It can run beside the normal development version
 and never touches its data. It needs Docker, Google Chrome, `npm install` in `frontend`, and roughly 2.5 GB of free memory. Then it:
 
-1. runs the browser tests in `frontend/e2e` (Playwright): sign-in, accounts, projects, members, tasks, notifications,
-   dashboard numbers, access by outsiders and by other roles, the cache, every screen, report download, sessions; then one more
-   after stopping Redis;
+1. runs the browser tests in `frontend/e2e` (Playwright), one file after the other:
+   - `workflow.spec.ts`: sign-in, accounts, projects, members, tasks, notifications, dashboard numbers, access by outsiders and
+     by other roles, the cache, every screen, report download, sessions;
+   - `task-features.spec.ts`: dragging cards on the board, dependencies, recurring tasks, time tracking, and who may do what there;
+   - `collaboration.spec.ts`: comments with mentions, live updates, files, moving tasks between people, two people editing a project, and
+     who may do what there;
+   - `without-redis.spec.ts`: one more after stopping Redis;
 2. runs `check-database-isolation.ps1`, which proves that each service uses its own database only: tables, links between
    databases, account rights, really refused reads, and every statement MySQL recorded during the test;
 3. checks that the cache was really used, and that the services logged no errors, passwords or keys.
@@ -348,7 +380,8 @@ frontend/src/
 ├── layouts/      app shell: sidebar, top bar
 ├── routes/       route table, guards, navigation config
 ├── test/         test setup and render helpers
-└── utils/        formatting helpers
+├── utils/        formatting helpers
+└── index.css     design: colours, panels, animations
 ```
 
 ## Local ports

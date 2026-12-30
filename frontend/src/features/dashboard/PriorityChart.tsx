@@ -3,7 +3,7 @@ import { TASK_PRIORITIES, type PriorityCount } from '../../api/types'
 import { PRIORITY_COLORS } from '../../config/chartColors'
 import { percentOf, PRIORITY_LABELS } from '../../utils/format'
 
-/** Donut of open tasks by priority (ordinal blue ramp), with a text legend carrying every value. */
+/** Donut of open tasks by priority (darker = more urgent), with a text legend carrying every value. */
 export function PriorityChart({ distribution }: { distribution: PriorityCount[] }) {
   const counts = new Map(distribution.map((d) => [d.priority, d.count]))
   // Highest priority first, so the legend reads top-down by importance.
@@ -22,7 +22,7 @@ export function PriorityChart({ distribution }: { distribution: PriorityCount[] 
 
   return (
     <div className="flex flex-col items-center gap-5 sm:flex-row xl:flex-col">
-      <div className="relative" role="img" aria-label={`Open tasks by priority, ${total} total: ${summary}`}>
+      <div className="chart-sweep relative" role="img" aria-label={`Open tasks by priority, ${total} total: ${summary}`}>
         <PieChart width={184} height={184}>
           <Pie
             data={rows.filter((r) => r.count > 0)}
@@ -45,11 +45,11 @@ export function PriorityChart({ distribution }: { distribution: PriorityCount[] 
           </Pie>
           <Tooltip
             formatter={(value, name) => [`${value} tasks (${percentOf(Number(value), total)}%)`, name]}
-            contentStyle={{ borderRadius: 8, border: '1px solid #e6e9f0', fontSize: 12 }}
+            contentStyle={{ borderRadius: 14, border: '1px solid #e2e2e3', fontSize: 12 }}
           />
         </PieChart>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center" aria-hidden="true">
-          <span className="text-2xl font-semibold text-ink">{total}</span>
+          <span className="text-3xl font-semibold tracking-tight text-ink">{total}</span>
           <span className="text-xs text-ink-muted">open tasks</span>
         </div>
       </div>

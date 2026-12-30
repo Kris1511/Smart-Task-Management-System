@@ -1,36 +1,98 @@
 @import 'tailwindcss';
 
 /*
- * TaskFlow design tokens.
- * Light theme with a blue primary accent, following the supplied dashboard reference.
- * Chart colours come from a validated palette (see src/config/chartColors.ts).
+ * TaskFlow design tokens: black, white and grey panels on a plain light grey, following the design
+ * reference supplied on 2026-12-30 (without its wavy background, at the user's request). Red, amber and green appear only where they carry a meaning
+ * (errors, overdue, at risk, done).
+ * Chart colours are in src/config/chartColors.ts.
  */
 @theme {
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  --color-page: #f4f6fa;
+  /* The plain grey behind all panels. */
+  --color-desk: #e9e9eb;
+  --color-page: #f0f0f1;
+  --color-canvas: rgb(0 0 0 / 0.045);
   --color-surface: #ffffff;
-  --color-line: #e6e9f0;
+  --color-line: rgb(0 0 0 / 0.11);
 
-  --color-ink: #191c24;
-  --color-ink-muted: #5f6676;
-  --color-ink-subtle: #8a91a1;
+  --color-ink: #1c1c1e;
+  --color-ink-muted: #4c4c50;
+  --color-ink-subtle: #66666b;
 
-  --color-brand-50: #eef5fe;
-  --color-brand-100: #cce3fd;
-  --color-brand-200: #9dc8f7;
-  --color-brand-500: #2370cd;
-  --color-brand-600: #1b64be;
-  --color-brand-700: #0f4a96;
+  --color-brand-50: #eeeeef;
+  --color-brand-100: #dededf;
+  --color-brand-200: #a9a9ad;
+  --color-brand-500: #1c1c1e;
+  --color-brand-600: #3a3a3d;
+  --color-brand-700: #111112;
+  /* Text on a brand-500 fill. */
+  --color-on-brand: #ffffff;
 
-  --color-good: #0aac23;
-  --color-good-ink: #006c10;
-  --color-warning: #fbb315;
-  --color-serious: #f18a59;
-  --color-critical: #dc3c3d;
-  --color-critical-ink: #b42324;
+  --color-good: #2b8a3e;
+  --color-good-ink: #1d6b2d;
+  --color-warning: #e0a100;
+  --color-serious: #c2601f;
+  --color-critical: #c8403f;
+  --color-critical-ink: #a52a2a;
 
-  --radius-card: 1rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-card: 1.75rem;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.22);
+
+  --ease-out-soft: cubic-bezier(0.22, 0.8, 0.24, 1);
+
+  --animate-pop: pop 0.22s var(--ease-out-soft) backwards;
+  --animate-fade: fade 0.3s ease-out backwards;
+  --animate-slide-in: slide-in 0.32s var(--ease-out-soft) backwards;
+  --animate-grow-x: grow-x 0.9s var(--ease-out-soft) backwards;
+
+  /*
+   * None of these keeps its last frame (no `forwards`): a leftover transform would trap menus and
+   * sticky elements inside the animated panel.
+   */
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.985);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.95);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes grow-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+}
+
+/* `inline`, so that --rise-delay is read from the panel itself and not from the page root. */
+@theme inline {
+  --animate-rise: rise 0.55s var(--ease-out-soft) var(--rise-delay, 0ms) backwards;
+}
+
+/* Lets the donut chart's reveal angle be animated. */
+@property --sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 360deg;
 }
 
 @layer base {
@@ -41,11 +103,195 @@
   }
 
   body {
-    @apply bg-page font-sans text-ink antialiased;
+    @apply bg-desk font-sans text-ink antialiased;
   }
 
   :focus-visible {
     outline: 2px solid var(--color-brand-500);
     outline-offset: 2px;
+  }
+
+  /* Links are no longer blue, so a thin underline marks them. */
+  a.text-brand-600 {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 0.2s;
+  }
+  a.text-brand-600:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+@layer components {
+  /* ---- Panels ---- */
+
+  /* Dark panels re-define the colour names, so everything inside follows without its own styles. */
+  .tone-dark {
+    --color-page: #3a3a3d;
+    --color-canvas: rgb(255 255 255 / 0.07);
+    --color-surface: #2c2c2f;
+    --color-line: rgb(255 255 255 / 0.16);
+    --color-ink: #ffffff;
+    --color-ink-muted: #c2c2c7;
+    --color-ink-subtle: #a3a3a9;
+    --color-brand-50: rgb(255 255 255 / 0.12);
+    --color-brand-100: rgb(255 255 255 / 0.2);
+    --color-brand-200: rgb(255 255 255 / 0.4);
+    --color-brand-500: #ffffff;
+    --color-brand-600: #e4e4e6;
+    --color-brand-700: #ffffff;
+    --color-on-brand: #1c1c1e;
+    --color-good: #7ddc92;
+    --color-good-ink: #a4e8b3;
+    --color-warning: #ffcf5c;
+    --color-serious: #ffab7a;
+    --color-critical: #ff8d8b;
+    --color-critical-ink: #ffb8b6;
+    background-color: #1c1c1e;
+    color: var(--color-ink);
+  }
+
+  /* Back to the light colours inside a dark panel (number tiles, dialogs opened from it). */
+  .tone-light {
+    --color-page: #f0f0f1;
+    --color-canvas: rgb(0 0 0 / 0.045);
+    --color-surface: #ffffff;
+    --color-line: rgb(0 0 0 / 0.11);
+    --color-ink: #1c1c1e;
+    --color-ink-muted: #4c4c50;
+    --color-ink-subtle: #66666b;
+    --color-brand-50: #eeeeef;
+    --color-brand-100: #dededf;
+    --color-brand-200: #a9a9ad;
+    --color-brand-500: #1c1c1e;
+    --color-brand-600: #3a3a3d;
+    --color-brand-700: #111112;
+    --color-on-brand: #ffffff;
+    --color-good: #2b8a3e;
+    --color-good-ink: #1d6b2d;
+    --color-warning: #e0a100;
+    --color-serious: #c2601f;
+    --color-critical: #c8403f;
+    --color-critical-ink: #a52a2a;
+    color: var(--color-ink);
+  }
+
+  /*
+   * ---- Entrance: panels of a page rise one after the other ----
+   * Nothing in this design moves forever: an endless animation, however slow, makes the browser redraw the whole window
+   * all the time (measured with a drifting background: 10 % of a processor core per open window).
+   */
+
+  .stagger > :nth-child(2) {
+    --rise-delay: 70ms;
+  }
+  .stagger > :nth-child(3) {
+    --rise-delay: 140ms;
+  }
+  .stagger > :nth-child(4) {
+    --rise-delay: 210ms;
+  }
+  .stagger > :nth-child(5) {
+    --rise-delay: 280ms;
+  }
+  .stagger > :nth-child(n + 6) {
+    --rise-delay: 350ms;
+  }
+
+  /* ---- Progress of an upload: browsers draw this element in their own colours otherwise ---- */
+
+  .upload-progress {
+    appearance: none;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--color-page);
+  }
+  .upload-progress::-webkit-progress-bar {
+    background: var(--color-page);
+  }
+  .upload-progress::-webkit-progress-value {
+    background: var(--color-brand-500);
+    transition: width 0.2s;
+  }
+  .upload-progress::-moz-progress-bar {
+    background: var(--color-brand-500);
+  }
+
+  /* ---- Charts draw themselves once when they appear ---- */
+
+  .chart-wipe {
+    animation: wipe 1s var(--ease-out-soft) 0.15s backwards;
+  }
+  .chart-sweep .recharts-surface {
+    mask-image: conic-gradient(#000 var(--sweep), transparent 0);
+    animation: sweep 1.1s var(--ease-out-soft) 0.15s backwards;
+  }
+
+  /* ---- Decoration on the sign-in page ---- */
+
+  /* In a low window the headline moves up, so the rings make room for it. */
+  .panel-rings {
+    transform-origin: top right;
+  }
+  @media (max-height: 800px) {
+    .panel-rings {
+      transform: scale(0.75);
+    }
+  }
+  @media (max-height: 700px) {
+    .panel-rings {
+      transform: scale(0.5);
+    }
+  }
+  .ring-turn {
+    will-change: transform;
+    animation: turn 7s var(--ease-out-soft) backwards;
+  }
+  .line-draw {
+    stroke-dasharray: 1;
+    animation: draw 2.4s var(--ease-out-soft) 0.4s backwards;
+  }
+
+  dialog[open]::backdrop {
+    animation: fade 0.25s ease-out backwards;
+  }
+}
+
+@keyframes wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes sweep {
+  from {
+    --sweep: 0deg;
+  }
+}
+@keyframes turn {
+  from {
+    transform: rotate(-420deg);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* People who ask their device for less motion get none, except the small loading circle. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  ::before,
+  ::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
   }
 }

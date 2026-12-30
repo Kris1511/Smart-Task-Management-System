@@ -17,6 +17,27 @@ public final class ReportDtos {
 			List<ProjectRow> projects) {
 	}
 
+	/**
+	 * Time recorded in the projects the caller manages: finished entries that start in the period.
+	 *
+	 * @param projects and {@code people}: most time first
+	 * @param tasks the tasks with the most time in the period, at most 50
+	 */
+	public record TimeReport(Instant generatedAt, String timeZone, LocalDate from, LocalDate to, long trackedSeconds,
+			List<ProjectTime> projects, List<PersonTime> people, List<TaskTimeRow> tasks) {
+	}
+
+	public record ProjectTime(long id, String name, long trackedSeconds, long people) {
+	}
+
+	public record PersonTime(long userId, String fullName, long trackedSeconds, long tasks) {
+	}
+
+	/** {@code totalSeconds}: all time ever, which is what the estimate is compared with. */
+	public record TaskTimeRow(long id, String title, long projectId, String projectName, long trackedSeconds,
+			Integer estimatedMinutes, long totalSeconds) {
+	}
+
 	/** A CSV download. */
 	public record CsvFile(String filename, byte[] content) {
 	}

@@ -13,7 +13,7 @@ export function SearchInput({ label, value, onChange, placeholder }: { label: st
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-10 w-full rounded-lg border border-line bg-surface pr-3 pl-9 text-sm placeholder:text-ink-subtle focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+        className="h-10 w-full rounded-full border border-line bg-surface pr-4 pl-9 text-sm transition placeholder:text-ink-subtle focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none"
       />
     </label>
   )
@@ -27,7 +27,7 @@ export function FilterSelect({ label, value, onChange, children }: { label: stri
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-10 rounded-lg border border-line bg-surface px-3 text-sm font-normal text-ink focus:ring-2 focus:ring-brand-500/30 focus:outline-none"
+        className="h-10 rounded-full border border-line bg-surface px-3.5 text-sm font-normal text-ink transition focus:border-brand-500 focus:ring-3 focus:ring-brand-500/15 focus:outline-none"
       >
         {children}
       </select>
@@ -62,7 +62,7 @@ export function Pagination({ page, size, total, totalPages, onPage }: { page: nu
 export function SuccessNotice({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
   if (!message) return null
   return (
-    <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-good/30 bg-good/5 px-3 py-2 text-sm text-ink">
+    <div role="status" className="mb-4 flex animate-pop items-center justify-between gap-3 rounded-full border border-good/30 bg-surface py-1.5 pr-2 pl-4 shadow-card text-sm text-ink">
       <span className="flex items-center gap-2">
         <CheckCircle2 className="h-4 w-4 shrink-0 text-good" aria-hidden="true" />
         {message}

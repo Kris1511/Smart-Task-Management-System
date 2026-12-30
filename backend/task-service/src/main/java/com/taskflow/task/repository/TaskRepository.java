@@ -23,7 +23,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 	/**
 	 * Tasks in {@code projectIds} (never empty) matching the optional filters. {@code pattern}: lower-case
 	 * LIKE pattern with {@code \} as escape, or null. {@code overdueAt}: when set, only tasks due before it
-	 * that are not DONE.
+	 * that are not DONE. {@code open}: only tasks that are not DONE.
 	 */
 	@Query("""
 			select t from Task t
@@ -36,6 +36,7 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 			  and (:unassigned = false or t.assigneeUserId is null)
 			  and (:dueFrom is null or t.dueAt >= :dueFrom)
 			  and (:dueTo is null or t.dueAt < :dueTo)
+			  and (:open = false or t.status <> com.taskflow.task.entity.TaskStatus.DONE)
 			  and (:overdueAt is null or (t.dueAt < :overdueAt
 			        and t.status <> com.taskflow.task.entity.TaskStatus.DONE))
 			""")
@@ -43,7 +44,10 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 			@Param("status") TaskStatus status, @Param("priority") TaskPriority priority,
 			@Param("assigneeId") Long assigneeId, @Param("unassigned") boolean unassigned,
 			@Param("dueFrom") Instant dueFrom, @Param("dueTo") Instant dueTo, @Param("overdueAt") Instant overdueAt,
+			@Param("open") boolean open,
 			Pageable pageable);
+
+	List<Task> findByIdInAndDeletedAtIsNull(Collection<Long> ids);
 
 	/** Unfinished tasks of one assignee in one project (for unassigning a removed member). */
 	@Query("""
@@ -93,13 +97,23 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 
 	@Query("""
 			select t.assigneeUserId as userId, count(t) as open,
-			       sum(case when t.dueAt < :now then 1 else 0 end) as overdue
+			       sum(case when t.dueAt < :now then 1 else 0 end) as overdue,
+			       sum(t.estimatedMinutes) as estimatedMinutes, count(t.estimatedMinutes) as withEstimate
 			from Task t
 			where t.deletedAt is null and t.projectId in :projectIds and t.assigneeUserId is not null
 			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
 			group by t.assigneeUserId
 			""")
 	List<AssigneeTotal> countOpenByAssignee(@Param("projectIds") Collection<Long> projectIds, @Param("now") Instant now);
+
+	@Query("""
+			select t.assigneeUserId as userId, count(t) as tasks from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.assigneeUserId is not null
+			  and t.completedAt >= :since
+			group by t.assigneeUserId
+			""")
+	List<AssigneeCount> countCompletedByAssignee(@Param("projectIds") Collection<Long> projectIds,
+			@Param("since") Instant since);
 
 	@Query("""
 			select t from Task t
@@ -166,6 +180,16 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 		long getOpen();
 
 		Long getOverdue();
+
+		Long getEstimatedMinutes();
+
+		long getWithEstimate();
+	}
+
+	interface AssigneeCount {
+		long getUserId();
+
+		long getTasks();
 	}
 
 	interface StatusCount {

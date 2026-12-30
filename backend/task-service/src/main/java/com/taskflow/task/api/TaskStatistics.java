@@ -22,6 +22,9 @@ public interface TaskStatistics {
 	/** Assignee user ID → their unfinished and overdue tasks in {@code projectIds}. */
 	Map<Long, AssigneeLoad> openByAssignee(Collection<Long> projectIds, Instant now);
 
+	/** Assignee user ID → how many of their tasks were completed (and are still done) since {@code since}. */
+	Map<Long, Long> completedByAssignee(Collection<Long> projectIds, Instant since);
+
 	/** Totals per project; projects without tasks are present with zeros. */
 	Map<Long, ProjectTaskCounts> countsByProject(Collection<Long> projectIds, Instant now);
 
@@ -36,4 +39,10 @@ public interface TaskStatistics {
 	 * {@code limit} of them.
 	 */
 	List<TaskRecord> tasksOpenDuring(Collection<Long> projectIds, Instant from, Instant to, int limit);
+
+	/** Finished time entries that start in {@code from ≤ t < to}, added up per task and person. */
+	List<TimeSpent> timeSpent(Collection<Long> projectIds, Instant from, Instant to);
+
+	/** Estimate and total time of each of {@code taskIds}, which the caller got from {@link #timeSpent}. */
+	Map<Long, TaskEffort> effort(Collection<Long> taskIds);
 }

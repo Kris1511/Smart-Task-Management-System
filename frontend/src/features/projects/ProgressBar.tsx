@@ -16,9 +16,9 @@ export function ProgressBar({ done, total, compact = false }: { done: number; to
         aria-valuemax={100}
         aria-valuenow={percent}
         aria-valuetext={`${done} of ${total} tasks done`}
-        className="h-1.5 overflow-hidden rounded-full bg-line"
+        className="h-2 overflow-hidden rounded-full bg-line"
       >
-        <div className="h-full rounded-full bg-brand-500" style={{ width: `${percent}%` }} />
+        <div className="h-full origin-left animate-grow-x rounded-full bg-brand-500" style={{ width: `${percent}%` }} />
       </div>
       <p className="mt-1 text-xs whitespace-nowrap text-ink-muted tabular-nums">
         {percent}% · {done}/{total} done

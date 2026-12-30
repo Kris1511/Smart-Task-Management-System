@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Page, Project, ProjectInput, ProjectMember, ProjectQuery, ProjectRole } from './types'
+import type { Page, Project, ProjectInput, ProjectMember, ProjectQuery, ProjectRole, UpdateProjectInput } from './types'
 
 /** Lists only projects the caller may see (all of them for admins). */
 export async function listProjects(query: ProjectQuery): Promise<Page<Project>> {
@@ -17,7 +17,7 @@ export async function createProject(input: ProjectInput): Promise<Project> {
   return data
 }
 
-export async function updateProject(id: number, input: ProjectInput): Promise<Project> {
+export async function updateProject(id: number, input: UpdateProjectInput): Promise<Project> {
   const { data } = await apiClient.put<Project>(`/projects/${id}`, input)
   return data
 }

@@ -10,9 +10,41 @@ vi.mock('../api/notifications', () => ({
   listNotifications: vi.fn(() => Promise.resolve({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })),
   getUnreadNotificationCount: vi.fn(() => Promise.resolve(0)),
   markNotificationRead: vi.fn(),
+  markNotificationUnread: vi.fn(),
   markAllNotificationsRead: vi.fn(),
   getNotificationPreferences: vi.fn(() => new Promise(() => {})),
   updateNotificationPreferences: vi.fn(),
+}))
+
+// The connection for live updates. Tests of it use the real module (vi.importActual) with a WebSocket of their own.
+vi.mock('../api/live', () => ({ connectLive: vi.fn(() => ({ close: vi.fn() })) }))
+
+// The same for the timer in the header and for parts of the task page, the task filters and the reports that have their own
+// tests.
+vi.mock('../api/timeTracking', () => ({
+  getRunningTimer: vi.fn(() => Promise.resolve(null)),
+  startTimer: vi.fn(),
+  stopTimer: vi.fn(),
+  getTaskTime: vi.fn(() => Promise.resolve({ estimatedMinutes: null, trackedSeconds: 0, entries: [], canTrack: false })),
+  getMyTime: vi.fn(() => new Promise(() => {})),
+  addTimeEntry: vi.fn(),
+  updateTimeEntry: vi.fn(),
+  deleteTimeEntry: vi.fn(),
+  fetchTimeReport: vi.fn(() => new Promise(() => {})),
+}))
+vi.mock('../api/dependencies', () => ({
+  getTaskDependencies: vi.fn(() => Promise.resolve({ waitsFor: [], neededBy: [] })),
+  addTaskDependency: vi.fn(),
+  removeTaskDependency: vi.fn(),
+}))
+vi.mock('../api/attachments', () => ({
+  listAttachments: vi.fn(() => Promise.resolve([])),
+  uploadAttachment: vi.fn(),
+  deleteAttachment: vi.fn(),
+  downloadAttachment: vi.fn(),
+}))
+vi.mock('../api/team', () => ({
+  listTeam: vi.fn(() => Promise.resolve({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })),
 }))
 
 // findBy*/waitFor wait up to 1 s by default. The first page of a test file is also loaded for the first time, which on a

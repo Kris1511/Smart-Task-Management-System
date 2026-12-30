@@ -1,0 +1,19 @@
+# Uploaded files, for the services that keep some (task-service, project-service). They import this file next to
+# taskflow-defaults.yml. FILES_DIR is the folder for all of them; each service uses its own folder inside.
+
+taskflow:
+  files:
+    directory: ${FILES_DIR:../../.data/files}/${spring.application.name}   # default: .data in the repository, git-ignored
+    min-free-space: 500MB
+    max-per-item: 50
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+server:
+  tomcat:
+    max-swallow-size: 15MB         # read a bit more than allowed, so that the answer is an error message and not a broken connection
+    max-part-header-size: 4KB      # the file's name; the default of 512 bytes is too little for long names

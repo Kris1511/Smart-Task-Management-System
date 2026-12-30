@@ -1,6 +1,7 @@
 package com.taskflow.task.entity;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 
 import com.taskflow.common.persistence.AuditedEntity;
@@ -59,6 +60,16 @@ public class Task extends AuditedEntity {
 	@Column(name = "due_at")
 	private Instant dueAt;
 
+	@Column(name = "estimated_minutes")
+	private Integer estimatedMinutes;
+
+	/** For a task created by a recurring rule: the rule and the date it was created for. */
+	@Column(name = "recurring_task_id", updatable = false)
+	private Long recurringTaskId;
+
+	@Column(name = "occurrence_date", updatable = false)
+	private LocalDate occurrenceDate;
+
 	@Column(name = "completed_at")
 	private Instant completedAt;
 
@@ -80,6 +91,17 @@ public class Task extends AuditedEntity {
 		this.reporterUserId = reporterUserId;
 		setStatus(status, now);
 		setPriority(priority);
+	}
+
+	/** The task a recurring rule creates for {@code date}. */
+	public static Task occurrence(RecurringTask rule, LocalDate date, Instant now) {
+		Task task = new Task(rule.getProjectId(), rule.getTitle(), rule.getCreatedByUserId(), TaskStatus.TODO,
+				rule.getPriority(), now);
+		task.description = rule.getDescription();
+		task.estimatedMinutes = rule.getEstimatedMinutes();
+		task.recurringTaskId = rule.getId();
+		task.occurrenceDate = date;
+		return task;
 	}
 
 	public boolean isDeleted() {
@@ -164,6 +186,26 @@ public class Task extends AuditedEntity {
 
 	public void setDueAt(Instant dueAt) {
 		this.dueAt = dueAt;
+	}
+
+	public Integer getEstimatedMinutes() {
+		return estimatedMinutes;
+	}
+
+	public void setEstimatedMinutes(Integer estimatedMinutes) {
+		this.estimatedMinutes = estimatedMinutes;
+	}
+
+	public Long getRecurringTaskId() {
+		return recurringTaskId;
+	}
+
+	public LocalDate getOccurrenceDate() {
+		return occurrenceDate;
+	}
+
+	public long getVersion() {
+		return version;
 	}
 
 	public Instant getCompletedAt() {

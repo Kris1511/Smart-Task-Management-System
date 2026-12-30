@@ -11,6 +11,6 @@ class NotificationServiceApplicationTests extends ServiceBaselineTests {
 
 	@Test
 	void flywayMigrationsAreApplied() {
-		assertThat(appliedMigrations()).containsExactly("5", "7");
+		assertThat(appliedMigrations()).containsExactly("5", "7", "11");
 	}
 }

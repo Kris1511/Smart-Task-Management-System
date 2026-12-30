@@ -12,12 +12,14 @@ import {
   newAccount,
   signIn,
   submitLogin,
+  watchForProblems,
   type Account,
 } from './support.ts'
 
 /*
  * The main workflow through the web app, the gateway and all four services, on a system that starts empty.
  * Covers the end-to-end scenarios of CLAUDE.md §14; the numbers in the test names are theirs.
+ * task-features.spec.ts continues on the same system with the board, dependencies, recurring tasks and time tracking;
  * without-redis.spec.ts covers the same system once its cache is gone.
  */
 test.describe.configure({ mode: 'serial' })
@@ -188,18 +190,20 @@ test('6: the employee sees the assigned task, without the manager controls', asy
 })
 
 test('8: a notification leads the employee to the task', async () => {
-  await expectUnread(employee, 1)
-  await employee.getByRole('link', { name: 'Notifications, 1 unread' }).click()
-  const item = employee.getByRole('list', { name: 'Notifications' }).getByRole('listitem')
+  await expectUnread(employee, 2)
+  await employee.getByRole('link', { name: 'Notifications, 2 unread' }).click()
+  const news = employee.getByRole('list', { name: 'Notifications' }).getByRole('listitem')
+  await expect(news).toHaveCount(2)
+  await expect(news.filter({ hasText: 'Added to a project' })).toContainText(`${MANAGER.fullName} added you to “${PROJECT}”.`)
+  const item = news.filter({ hasText: 'Task assigned to you' })
   await expect(item).toHaveCount(1)
-  await expect(item).toContainText('Task assigned to you')
   await expect(item).toContainText(MANAGER.fullName)
   await expect(item).toContainText(TASK)
 
   await item.getByRole('link', { name: 'Open task' }).click()
   await expect(employee.getByRole('heading', { level: 1, name: TASK })).toBeVisible()
   await expect(employee).toHaveURL(new RegExp(`/tasks/${taskId}$`))
-  await expectUnread(employee, 0)
+  await expectUnread(employee, 1) // the project's is still unread
 })
 
 test('7: the employee moves the task forward and the manager is told', async () => {
@@ -362,7 +366,7 @@ test('10: a member without the role, and someone without a session, are refused'
 
 test('removing a member takes away access and frees the open tasks', async () => {
   await manager.goto(`/tasks/${openTaskId}`)
-  await manager.getByRole('button', { name: 'Edit' }).click()
+  await manager.getByRole('button', { name: 'Edit', exact: true }).click()
   const form = dialog(manager, 'Edit task')
   await form.getByLabel('Assignee').selectOption({ label: EMPLOYEE.fullName })
   await form.getByRole('button', { name: 'Save changes' }).click()
@@ -408,14 +412,7 @@ for (const [role, screens, getPage] of [
     const page = getPage()
     await page.goto('/profile')
     await expect(page.getByRole('heading', { level: 1, name: 'My profile' })).toBeVisible()
-    const problems: string[] = []
-    page.on('pageerror', (error) => problems.push(error.message))
-    page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(message.text())
-    })
-    page.on('response', (response) => {
-      if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`)
-    })
+    const problems = watchForProblems(page)
 
     const nav = page.getByRole('navigation', { name: 'Main' })
     await expect(nav.getByRole('link')).toHaveCount(screens.length)

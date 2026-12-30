@@ -48,8 +48,9 @@ foreach ($service in $ServiceDatabases) {
 	Write-Output "$($service.Service) ($db)"
 
 	$own = @($allTables | Where-Object { $_.StartsWith("$db.") } | ForEach-Object { $_.Substring($db.Length + 1) } | Sort-Object)
-	$expected = @($service.Tables + "flyway_schema_history" | Sort-Object)
-	Test-That "holds exactly its own tables: $($service.Tables -join ', ')" @(Compare-Object $expected $own | ForEach-Object {
+	$tables = $service.Tables + $service.NewTables
+	$expected = @($tables + "flyway_schema_history" | Sort-Object)
+	Test-That "holds exactly its own tables: $($tables -join ', ')" @(Compare-Object $expected $own | ForEach-Object {
 			if ($_.SideIndicator -eq "=>") { "unexpected: $($_.InputObject)" } else { "missing: $($_.InputObject)" } })
 
 	Test-That "has no foreign keys, views, triggers or procedures that reach outside it" @(Invoke-MySql $mysql @"
@@ -89,7 +90,7 @@ END_SQL
 	Test-That "is refused when it reads any of the $($foreign.Count) other tables" $unexpected
 
 	# MySQL records each different statement once, with the database the connection uses.
-	$foreignNames = @($others.Database) + @("taskflow_db") + @($others.Tables)
+	$foreignNames = @($others.Database) + @("taskflow_db") + @($others.Tables) + @($others.NewTables)
 	$pattern = "``(" + ($foreignNames -join "|") + ")``"
 	$recorded = Invoke-MySql $mysql "SELECT COUNT(*) FROM performance_schema.events_statements_summary_by_digest WHERE schema_name = '$db';"
 	if ([int]$recorded -eq 0) {

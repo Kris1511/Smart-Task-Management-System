@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,8 +19,11 @@ import com.taskflow.common.error.Exceptions.ConflictException;
 import com.taskflow.common.error.Exceptions.NotFoundException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.Role;
+import com.taskflow.project.api.ProjectMembershipEvent;
+import com.taskflow.project.api.ProjectMembershipEvent.Kind;
 import com.taskflow.project.dto.ProjectDtos.AddMemberRequest;
 import com.taskflow.project.dto.ProjectDtos.MemberResponse;
+import com.taskflow.project.entity.Project;
 import com.taskflow.project.entity.ProjectMember;
 import com.taskflow.project.entity.ProjectRole;
 import com.taskflow.project.repository.ProjectMemberRepository;
@@ -38,15 +42,17 @@ public class ProjectMemberService {
 	private final UserDirectory directory;
 	private final TaskAssignments tasks;
 	private final ProjectCache cache;
+	private final ApplicationEventPublisher publisher;
 	private final Clock clock;
 
 	public ProjectMemberService(ProjectMemberRepository members, ProjectAccess access, UserDirectory directory,
-			TaskAssignments tasks, ProjectCache cache, Clock clock) {
+			TaskAssignments tasks, ProjectCache cache, ApplicationEventPublisher publisher, Clock clock) {
 		this.members = members;
 		this.access = access;
 		this.directory = directory;
 		this.tasks = tasks;
 		this.cache = cache;
+		this.publisher = publisher;
 		this.clock = clock;
 	}
 
@@ -60,7 +66,7 @@ public class ProjectMemberService {
 
 	@Transactional
 	public MemberResponse add(long projectId, AddMemberRequest request, CurrentUser actor) {
-		access.manage(projectId, actor, false);
+		Project project = access.manage(projectId, actor, false).project();
 		ProjectRole role = request.projectRole() == null ? ProjectRole.MEMBER : request.projectRole();
 		UserSummary user = directory.findById(request.userId())
 				.filter(UserSummary::active)
@@ -71,21 +77,26 @@ public class ProjectMemberService {
 		}
 		ProjectMember member = members.saveAndFlush(new ProjectMember(projectId, user.id(), role, now()));
 		cache.projectChanged(projectId);
+		publish(Kind.ADDED, project, user.id(), actor, role);
 		return toResponse(member, user);
 	}
 
 	@Transactional
 	public MemberResponse changeRole(long projectId, long userId, ProjectRole role, CurrentUser actor) {
-		access.manage(projectId, actor, false);
+		Project project = access.manage(projectId, actor, false).project();
 		ProjectMember member = find(projectId, userId);
 		if (member.getProjectRole() == ProjectRole.OWNER) {
 			throw new BadRequestException("The project owner's role cannot be changed.");
 		}
 		UserSummary user = directory.findById(userId).orElse(null);
 		checkAssignable(role, user);
+		boolean changed = member.getProjectRole() != role;
 		member.setProjectRole(role);
 		members.saveAndFlush(member);
 		cache.projectChanged(projectId);
+		if (changed) {
+			publish(Kind.ROLE_CHANGED, project, userId, actor, role);
+		}
 		return toResponse(member, user);
 	}
 
@@ -95,7 +106,7 @@ public class ProjectMemberService {
 	 * completes it. Deliberately not one transaction, so no database connection waits for the task service.
 	 */
 	public void remove(long projectId, long userId, CurrentUser actor) {
-		access.manage(projectId, actor, false);
+		Project project = access.manage(projectId, actor, false).project();
 		ProjectMember member = find(projectId, userId);
 		if (member.getProjectRole() == ProjectRole.OWNER) {
 			throw new BadRequestException("The project owner cannot be removed.");
@@ -103,6 +114,13 @@ public class ProjectMemberService {
 		tasks.unassignOpenTasks(projectId, userId, actor.id());
 		members.delete(member);
 		cache.projectChanged(projectId);
+		publish(Kind.REMOVED, project, userId, actor, null);
+	}
+
+	/** {@link MembershipEventSender} passes it on once the change is committed. */
+	private void publish(Kind kind, Project project, long userId, CurrentUser actor, ProjectRole role) {
+		publisher.publishEvent(new ProjectMembershipEvent(kind, project.getId(), project.getName(), userId, actor.id(),
+				role == null ? null : role.name()));
 	}
 
 	/** OWNER is set only at creation; MANAGER requires an account that may manage projects. */

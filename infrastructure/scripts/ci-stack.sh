@@ -47,7 +47,9 @@ case "${1:-}" in
     export E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD
     playwright() { (cd frontend && node node_modules/@playwright/test/cli.js test "$1"); }
 
-    playwright workflow.spec.ts
+    playwright workflow.spec.ts # first: it counts on an empty system
+    playwright task-features.spec.ts
+    playwright collaboration.spec.ts
     # shellcheck disable=SC2016 # the password is filled in inside the container
     hits=$(compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli info stats' | tr -d '\r' | sed -n 's/^keyspace_hits://p')
     [ "${hits:-0}" -gt 0 ] || fail "nothing was ever answered from the cache"
