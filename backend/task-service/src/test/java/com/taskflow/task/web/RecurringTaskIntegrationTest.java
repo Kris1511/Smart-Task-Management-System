@@ -99,7 +99,7 @@ class RecurringTaskIntegrationTest extends TaskTestSupport {
 				.andExpect(jsonPath("$.assignee.id").value(employee.getId()))
 				.andExpect(jsonPath("$.reporter.id").value(pm.getId()))
 				.andExpect(jsonPath("$.recurringTaskId").value(id));
-		assertThat(notificationService.awaitEvents(taskId, 1).get(0).kind()).isEqualTo(Kind.ASSIGNED);
+		assertThat(notificationService.awaitTaskEvents(taskId, 1).get(0).kind()).isEqualTo(Kind.ASSIGNED);
 	}
 
 	@Test

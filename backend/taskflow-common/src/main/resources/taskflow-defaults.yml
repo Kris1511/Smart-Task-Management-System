@@ -19,6 +19,15 @@ spring:
   jackson:
     time-zone: UTC
 
+# The description of the API (com.taskflow.common.docs); the gateway shows it.
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  paths-to-match: /api/**
+  override-with-generic-response: false
+  cache:
+    disabled: false
+
 taskflow:
   security:
     jwt:
@@ -28,3 +37,23 @@ taskflow:
   internal:
     # Service-to-service calls. Required: startup fails if missing, weak or equal to JWT_SECRET.
     token-secret: ${INTERNAL_TOKEN_SECRET}
+  # Requests per minute and signed-in user, together in all services. The gateway also limits per address. 0 = no limit.
+  rate-limit:
+    enabled: ${RATE_LIMITS_ENABLED:true}
+    rules:
+      writes:
+        methods: POST, PUT, PATCH, DELETE
+        paths: /api/**
+        limit: ${RATE_LIMIT_WRITES:300}
+      uploads:
+        methods: POST, PUT
+        paths: /api/tasks/{id}/attachments/**, /api/projects/{id}/attachments/**
+        limit: ${RATE_LIMIT_UPLOADS:30}
+      exports:
+        methods: GET
+        paths: /api/reports/*.csv, /api/reports/*.xlsx, /api/reports/*.pdf, /api/audit/export.*
+        limit: ${RATE_LIMIT_EXPORTS:20}
+      passwords:
+        methods: POST
+        paths: /api/auth/me/password, /api/auth/me/two-factor/**, /api/users/{id}/password
+        limit: ${RATE_LIMIT_PASSWORDS:10}

@@ -11,6 +11,7 @@ import {
   updateTimeEntry,
 } from '../../api/timeTracking'
 import type { PeriodQuery, TimeEntryInput } from '../../api/types'
+import { dashboardKey } from '../dashboard/queries'
 
 /** The timer, the time of tasks, one's own weeks and the time report. */
 export const timeKey = ['time'] as const
@@ -56,7 +57,11 @@ function useTimeMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) 
   return useMutation({
     mutationFn: fn,
     // Also after a failure: "a timer is already running" means that what is on screen is out of date.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: timeKey }),
+    onSettled: () => {
+      // Reports and the dashboard compare recorded time with estimates. Nobody has to wait for them.
+      void queryClient.invalidateQueries({ queryKey: dashboardKey })
+      return queryClient.invalidateQueries({ queryKey: timeKey })
+    },
   })
 }
 

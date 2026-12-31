@@ -152,7 +152,7 @@ class TaskCommentIntegrationTest extends TaskTestSupport {
 				.andExpect(jsonPath("$.mentions[?(@.userId == " + colleague.getId() + ")].name").value("Tom Berg"))
 				.andExpect(jsonPath("$.mentions[?(@.userId == " + author.getId() + ")].name").value("rosa lind"))
 				.andReturn(), "$.id"));
-		TaskNotificationEvent added = notificationService.awaitEvents(taskId, 1).get(0);
+		TaskNotificationEvent added = notificationService.awaitTaskEvents(taskId, 1).get(0);
 		assertThat(added.kind()).isEqualTo(Kind.COMMENTED);
 		assertThat(added.mentionedUserIds()).containsExactlyInAnyOrder(colleague.getId(), author.getId())
 				.doesNotContain(outsider.getId(), former.getId());
@@ -162,14 +162,14 @@ class TaskCommentIntegrationTest extends TaskTestSupport {
 		addMember(pm, projectId, late, "MEMBER");
 		mvc.perform(as(author, put(url() + "/" + id), body("@Tom Berg and @Lea Late"))).andExpect(status().isOk())
 				.andExpect(jsonPath("$.mentions.length()").value(2));
-		TaskNotificationEvent edited = notificationService.awaitEvents(taskId, 2).get(1);
+		TaskNotificationEvent edited = notificationService.awaitTaskEvents(taskId, 2).get(1);
 		assertThat(edited.kind()).isEqualTo(Kind.MENTIONED);
 		assertThat(edited.mentionedUserIds()).containsExactly(late.getId());
 
 		mvc.perform(as(author, put(url() + "/" + id), body("@Tom Berg only"))).andExpect(status().isOk())
 				.andExpect(jsonPath("$.mentions.length()").value(1));
 		comment(colleague, "Marker");
-		assertThat(notificationService.awaitEvents(taskId, 3)).extracting(TaskNotificationEvent::newValue).last().isEqualTo("Marker");
+		assertThat(notificationService.awaitTaskEvents(taskId, 3)).extracting(TaskNotificationEvent::newValue).last().isEqualTo("Marker");
 	}
 
 	@Test

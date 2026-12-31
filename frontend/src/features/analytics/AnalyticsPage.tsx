@@ -10,6 +10,7 @@ import { formatCalendarDate, formatDateTime } from '../../utils/format'
 import { PriorityChart } from '../dashboard/PriorityChart'
 import { StatusDistribution } from '../dashboard/StatusDistribution'
 import { WorkloadTable } from '../dashboard/WorkloadTable'
+import { PerformanceTiles } from './PerformanceTiles'
 import { PeriodFilters } from './PeriodFilters'
 import { PeriodTotals } from './PeriodTotals'
 import { ProjectProgressTable } from './ProjectProgressTable'
@@ -79,6 +80,11 @@ function AnalyticsContent({ data, dimmed, busy }: { data: AnalyticsSummary; dimm
           subtitle={`${data.granularity === 'DAY' ? 'Per day' : 'Per week'}, ${formatCalendarDate(data.from)} – ${formatCalendarDate(data.to)}`}
         />
         <TrendChart data={data} />
+      </Card>
+
+      <Card className="xl:col-span-12" aria-labelledby="performance-title">
+        <CardHeader titleId="performance-title" title="Performance" subtitle="How the tasks completed in the period went" />
+        <PerformanceTiles performance={data.performance} completed={data.totals.completed} />
       </Card>
 
       <Card className="xl:col-span-8" aria-labelledby="status-title">

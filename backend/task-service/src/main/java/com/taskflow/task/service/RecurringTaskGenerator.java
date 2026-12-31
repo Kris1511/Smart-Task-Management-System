@@ -31,11 +31,9 @@ import com.taskflow.task.api.TaskNotificationEvent.Kind;
 import com.taskflow.task.entity.Recurrence;
 import com.taskflow.task.entity.RecurringTask;
 import com.taskflow.task.entity.Task;
-import com.taskflow.task.entity.TaskEvent;
 import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.repository.RecurringTaskRepository;
 import com.taskflow.task.repository.RecurringTaskRepository.DueRule;
-import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
 
 /**
@@ -57,7 +55,7 @@ public class RecurringTaskGenerator {
 
 	private final RecurringTaskRepository rules;
 	private final TaskRepository tasks;
-	private final TaskEventRepository events;
+	private final TaskHistory history;
 	private final TaskService taskService;
 	private final ProjectDirectory projects;
 	private final UserDirectory users;
@@ -65,12 +63,12 @@ public class RecurringTaskGenerator {
 	private final ProjectCache cache;
 	private final TransactionTemplate transactions;
 
-	RecurringTaskGenerator(RecurringTaskRepository rules, TaskRepository tasks, TaskEventRepository events,
+	RecurringTaskGenerator(RecurringTaskRepository rules, TaskRepository tasks, TaskHistory history,
 			TaskService taskService, ProjectDirectory projects, UserDirectory users, ApplicationEventPublisher publisher,
 			ProjectCache cache, PlatformTransactionManager transactionManager) {
 		this.rules = rules;
 		this.tasks = tasks;
-		this.events = events;
+		this.history = history;
 		this.taskService = taskService;
 		this.projects = projects;
 		this.users = users;
@@ -147,7 +145,7 @@ public class RecurringTaskGenerator {
 			task.setAssigneeUserId(assign ? rule.getAssigneeUserId() : null);
 			task.setDueAt(date.atTime(LocalTime.of(23, 59, 59)).atZone(rule.zone()).toInstant());
 			tasks.saveAndFlush(task);
-			events.save(new TaskEvent(task.getId(), rule.getCreatedByUserId(), TaskEventType.CREATED, null, null, now));
+			history.record(task, rule.getCreatedByUserId(), TaskEventType.CREATED, null, null, now);
 			if (assign) {
 				publisher.publishEvent(new TaskNotificationEvent(Kind.ASSIGNED, task.getId(), task.getTitle(),
 						rule.getCreatedByUserId(), task.getAssigneeUserId(), null, task.getReporterUserId(), null, null,

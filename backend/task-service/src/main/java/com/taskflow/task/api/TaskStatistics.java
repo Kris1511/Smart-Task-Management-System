@@ -34,11 +34,37 @@ public interface TaskStatistics {
 	/** Tasks completed (and still done) in {@code from ≤ t < to}. */
 	List<ProjectTimestamp> completedBetween(Collection<Long> projectIds, Instant from, Instant to);
 
+	/** Project ID → status name → number of tasks; statuses and projects without tasks are left out. */
+	Map<Long, Map<String, Long>> statusByProject(Collection<Long> projectIds);
+
+	/** Tasks completed (and still done) in {@code from ≤ t < to}. */
+	List<TaskCompletion> completions(Collection<Long> projectIds, Instant from, Instant to);
+
+	/** What was estimated and recorded for each task completed (and still done) in {@code from ≤ t < to}. */
+	List<CompletedEffort> completedEffort(Collection<Long> projectIds, Instant from, Instant to);
+
 	/**
-	 * Tasks that were unfinished at some point in {@code [from, to)}, ordered by project and creation, at most
-	 * {@code limit} of them.
+	 * Tasks that were unfinished at some point in {@code [from, to)}, by project and ID.
+	 *
+	 * @param after the last task of the page before, or null for the first page
 	 */
-	List<TaskRecord> tasksOpenDuring(Collection<Long> projectIds, Instant from, Instant to, int limit);
+	List<TaskRecord> tasksOpenDuring(Collection<Long> projectIds, Instant from, Instant to, TaskRecord after, int limit);
+
+	long countOpenDuring(Collection<Long> projectIds, Instant from, Instant to);
+
+	/**
+	 * Unfinished tasks that are due in {@code from ≤ t < to}, the earliest first.
+	 *
+	 * @param assigneeUserId only this person's, or null for everybody's
+	 * @param after          the last task of the page before, or null for the first page
+	 */
+	List<TaskRecord> tasksDue(Collection<Long> projectIds, Long assigneeUserId, Instant from, Instant to, TaskRecord after,
+			int limit);
+
+	long countDue(Collection<Long> projectIds, Long assigneeUserId, Instant from, Instant to);
+
+	/** Assignee user ID → how many of their unfinished tasks are due in {@code from ≤ t < to}. */
+	Map<Long, Long> dueByAssignee(Collection<Long> projectIds, Instant from, Instant to);
 
 	/** Finished time entries that start in {@code from ≤ t < to}, added up per task and person. */
 	List<TimeSpent> timeSpent(Collection<Long> projectIds, Instant from, Instant to);

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -16,16 +17,18 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+import com.taskflow.common.events.EventKind;
+import com.taskflow.common.events.HttpEventDelivery;
+import com.taskflow.common.internal.ServiceClient;
 import com.taskflow.common.security.Role;
 import com.taskflow.notification.api.HttpProjectEventReceiver;
-import com.taskflow.notification.api.ProjectEventReceiver;
 import com.taskflow.project.api.ProjectMembershipEvent;
 import com.taskflow.project.api.ProjectMembershipEvent.Kind;
 import com.taskflow.support.IntegrationTestSupport;
 import com.taskflow.testsupport.LocalServiceClient;
 import com.taskflow.testsupport.TestUser;
 
-/** Contract test: the real {@link HttpProjectEventReceiver} of the other services against the real endpoints. */
+/** Contract test: what the project service really sends ({@link HttpEventDelivery}, {@link HttpProjectEventReceiver}) against the real endpoints. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InternalProjectEventsTest extends IntegrationTestSupport {
 
@@ -48,8 +51,13 @@ class InternalProjectEventsTest extends IntegrationTestSupport {
 		projectId = NEXT_PROJECT_ID.getAndIncrement();
 	}
 
-	private ProjectEventReceiver client() {
-		return new HttpProjectEventReceiver(LocalServiceClient.create("notification", port, restClient, serviceTokens, jsonMapper));
+	private ServiceClient notificationService() {
+		return LocalServiceClient.create("notification", port, restClient, serviceTokens, jsonMapper);
+	}
+
+	private void deliver(ProjectMembershipEvent event) {
+		new HttpEventDelivery(notificationService()).deliver(UUID.randomUUID().toString(), EventKind.MEMBERSHIP,
+				jsonMapper.writeValueAsString(event));
 	}
 
 	private List<Map<String, Object>> storedFor(TestUser user) {
@@ -59,10 +67,9 @@ class InternalProjectEventsTest extends IntegrationTestSupport {
 
 	@Test
 	void thePersonConcernedIsTold() {
-		ProjectEventReceiver client = client();
-		client.membershipChanged(event(Kind.ADDED, employee, "MANAGER"));
-		client.membershipChanged(event(Kind.ROLE_CHANGED, employee, "MEMBER"));
-		client.membershipChanged(event(Kind.REMOVED, employee, null));
+		deliver(event(Kind.ADDED, employee, "MANAGER"));
+		deliver(event(Kind.ROLE_CHANGED, employee, "MEMBER"));
+		deliver(event(Kind.REMOVED, employee, null));
 
 		String actor = pm.getFullName();
 		assertThat(storedFor(employee)).extracting(row -> row.get("type") + ": " + row.get("message")).containsExactly(
@@ -78,16 +85,16 @@ class InternalProjectEventsTest extends IntegrationTestSupport {
 
 	@Test
 	void ownActionsAndInactivePeopleAreSkipped() {
-		client().membershipChanged(event(Kind.ADDED, pm, "MEMBER"));
+		deliver(event(Kind.ADDED, pm, "MEMBER"));
 		employee.setActive(false);
-		client().membershipChanged(event(Kind.ADDED, employee, "MEMBER"));
+		deliver(event(Kind.ADDED, employee, "MEMBER"));
 		assertThat(storedFor(pm)).isEmpty();
 		assertThat(storedFor(employee)).isEmpty();
 	}
 
 	@Test
 	void onlyServicesMaySendEvents() throws Exception {
-		client().projectChanged(projectId); // allowed, and nobody is listening
+		new HttpProjectEventReceiver(notificationService()).projectChanged(projectId); // allowed, and nobody is listening
 		String event = jsonMapper.writeValueAsString(event(Kind.ADDED, employee, "MEMBER"));
 		TestUser admin = createUser(Role.ADMIN);
 		for (String path : List.of("/internal/notifications/membership-events",

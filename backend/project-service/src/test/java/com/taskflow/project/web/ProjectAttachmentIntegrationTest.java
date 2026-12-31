@@ -59,10 +59,10 @@ class ProjectAttachmentIntegrationTest extends IntegrationTestSupport {
 
 	@Test
 	void theTeamSharesFilesAndTheTeamHearsOfIt() throws Exception {
-		int before = notificationService.changesOf(projectId);
+		int before = projectSignals.changesOf(projectId);
 		long id = Long.parseLong(json(send(member, HttpMethod.POST, url(), "Brief.pdf", "%PDF-1.7 v1")
 				.andExpect(status().isCreated()).andExpect(jsonPath("$.canChange").value(true)).andReturn(), "$.id"));
-		notificationService.awaitChange(projectId, before);
+		projectSignals.awaitChange(projectId, before);
 		String one = url() + "/" + id;
 		mvc.perform(as(pm, get(one + "/content"))).andExpect(status().isOk()).andExpect(content().string("%PDF-1.7 v1"));
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import type { AnalyticsSummary, TrendPoint } from '../../api/types'
+import type { AnalyticsSummary, PeriodTotals, TrendPoint } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { TREND_COLORS } from '../../config/chartColors'
@@ -79,7 +79,11 @@ const tableColumns: Column<TrendPoint>[] = [
 ]
 
 /** Tasks created vs completed per day or week. One y-axis (both are task counts), with a table view twin. */
-export function TrendChart({ data }: { data: Pick<AnalyticsSummary, 'trend' | 'granularity' | 'totals' | 'from' | 'to'> }) {
+export function TrendChart({
+  data,
+}: {
+  data: Pick<AnalyticsSummary, 'trend' | 'granularity' | 'from' | 'to'> & { totals: Pick<PeriodTotals, 'created' | 'completed'> }
+}) {
   const [asTable, setAsTable] = useState(false)
   const { trend, granularity, totals } = data
 

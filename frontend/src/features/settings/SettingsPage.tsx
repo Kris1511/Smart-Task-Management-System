@@ -27,6 +27,12 @@ const NOTIFICATION_TEXT: Record<NotificationType, { label: string; description: 
   PROJECT_ROLE_CHANGED: { label: 'New project role', description: 'You become a manager or an ordinary member of a project.' },
 }
 
+const ADMIN_LINKS = [
+  { to: '/admin/users', label: 'User management — create accounts, change roles, activate or deactivate' },
+  { to: '/admin/audit', label: 'Audit log — who did what, and when' },
+  { to: '/admin/system', label: 'System status — how the services are doing' },
+]
+
 function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <span className="flex items-center gap-2">
@@ -53,9 +59,15 @@ export function SettingsPage() {
                 title={<SectionTitle icon={<ShieldCheck className="h-4 w-4" />}>Administration</SectionTitle>}
                 subtitle="Organization-level settings."
               />
-              <Link to="/admin/users" className="text-sm font-medium text-brand-600 hover:underline">
-                User management — create accounts, change roles, activate or deactivate
-              </Link>
+              <ul className="flex flex-col gap-3 text-sm">
+                {ADMIN_LINKS.map((item) => (
+                  <li key={item.to}>
+                    <Link to={item.to} className="font-medium text-brand-600 hover:underline">
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
           <Card>
@@ -64,6 +76,11 @@ export function SettingsPage() {
               <li>
                 <Link to="/profile" className="font-medium text-brand-600 hover:underline">
                   My profile and password
+                </Link>
+              </li>
+              <li>
+                <Link to="/profile/security" className="font-medium text-brand-600 hover:underline">
+                  Two-factor sign-in, devices and sign-in history
                 </Link>
               </li>
               <li>
@@ -93,7 +110,7 @@ function NotificationSettings() {
     <Card className="self-start">
       <CardHeader
         title={<SectionTitle icon={<Bell className="h-4 w-4" />}>Notifications</SectionTitle>}
-        subtitle="Choose what appears in your notifications. Saved to your account."
+        subtitle="Choose what appears in your notifications, and what you also get by email. Saved to your account."
       />
       {preferences.isPending ? (
         <LoadingState label="Loading notification settings…" />
@@ -122,7 +139,7 @@ function NotificationSettings() {
                       onChange={(e) => update.mutate([{ type: p.type, enabled: e.target.checked }])}
                       className="mt-0.5 h-4 w-4 shrink-0 accent-brand-500"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <label htmlFor={id} className="text-sm font-medium text-ink">
                         {text?.label ?? p.type}
                         {!p.optional && <span className="ml-2 text-xs font-normal text-ink-muted">Always on</span>}
@@ -131,6 +148,19 @@ function NotificationSettings() {
                         {text?.description}
                       </p>
                     </div>
+                    {p.email !== null && (
+                      <label className="flex shrink-0 items-center gap-2 text-xs text-ink-muted">
+                        <input
+                          type="checkbox"
+                          checked={p.enabled && p.email}
+                          disabled={!p.enabled} // no notification, no email about it
+                          aria-label={`Email: ${text?.label ?? p.type}`}
+                          onChange={(e) => update.mutate([{ type: p.type, enabled: p.enabled, email: e.target.checked }])}
+                          className="h-4 w-4 accent-brand-500"
+                        />
+                        Email
+                      </label>
+                    )}
                   </li>
                 )
               })}

@@ -9,7 +9,9 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
@@ -19,7 +21,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /**
- * HS256 signing key and a decoder that checks signature, expiry, issuer, audience and role.
+ * HS256 signing key and a decoder that checks signature, expiry, issuer, audience, role, and that the session goes on.
  * Only the auth module issues tokens; it builds its encoder from the same {@link SecretKey} bean.
  */
 @Configuration(proxyBeanMethods = false)
@@ -27,14 +29,17 @@ public class JwtConfig {
 
 	public static final int MIN_KEY_BYTES = 32;
 
+	private static final OAuth2TokenValidatorResult SESSION_ENDED = OAuth2TokenValidatorResult
+			.failure(new OAuth2Error("invalid_token", "The session has ended", null));
+
 	@Bean
 	SecretKey jwtSigningKey(SecurityProperties properties) {
 		return signingKey(properties.jwt().secret());
 	}
 
 	@Bean
-	JwtDecoder jwtDecoder(SecretKey jwtSigningKey, SecurityProperties properties) {
-		return decoder(jwtSigningKey, properties.jwt());
+	JwtDecoder jwtDecoder(SecretKey jwtSigningKey, SecurityProperties properties, RevokedSessions revokedSessions) {
+		return decoder(jwtSigningKey, properties.jwt(), revokedSessions);
 	}
 
 	/** Fails fast at startup when the secret is missing or too weak. */
@@ -63,14 +68,20 @@ public class JwtConfig {
 		return new SecretKeySpec(bytes, "HmacSHA256");
 	}
 
-	public static JwtDecoder decoder(SecretKey key, SecurityProperties.Jwt settings) {
+	public static JwtDecoder decoder(SecretKey key, SecurityProperties.Jwt settings, RevokedSessions revokedSessions) {
 		NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
 		OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
 				aud -> aud != null && aud.contains(settings.audience()));
 		OAuth2TokenValidator<Jwt> role = new JwtClaimValidator<String>(JwtClaims.ROLE,
 				value -> value != null && isKnownRole(value));
-		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-				JwtValidators.createDefaultWithIssuer(settings.issuer()), audience, role));
+		OAuth2TokenValidator<Jwt> claims = new DelegatingOAuth2TokenValidator<>(
+				JwtValidators.createDefaultWithIssuer(settings.issuer()), audience, role);
+		decoder.setJwtValidator(token -> {
+			OAuth2TokenValidatorResult result = claims.validate(token);
+			String session = token.getClaimAsString(JwtClaims.SESSION);
+			// Redis is asked last, and only about tokens that are valid otherwise.
+			return result.hasErrors() || session == null || !revokedSessions.contains(session) ? result : SESSION_ENDED;
+		});
 		return decoder;
 	}
 

@@ -80,6 +80,24 @@ class AnalyticsIntegrationTest extends TaskTestSupport {
 	}
 
 	@Test
+	void performanceOfThePeriodAndTheOneBefore() throws Exception {
+		mvc.perform(as(pm, get("/api/analytics").param("tz", "UTC")
+				.param("from", today.minusDays(1).toString()).param("to", today.toString())))
+				.andExpect(jsonPath("$.totals.created").value(2))
+				// "Late" was created three days ago, which is in the two days before.
+				.andExpect(jsonPath("$.performance.createdBefore").value(1))
+				.andExpect(jsonPath("$.performance.completedBefore").value(0))
+				.andExpect(jsonPath("$.performance.averageCompletionDays").value(0.0))
+				.andExpect(jsonPath("$.performance.onTimeRate").doesNotExist())
+				.andExpect(jsonPath("$.performance.effort.tasks").value(0))
+				.andExpect(jsonPath("$.performance.effort.tasksLeftOut").value(1));
+		jdbc.update("UPDATE tasks SET due_at = completed_at - INTERVAL 1 HOUR WHERE project_id = ? AND title = 'Done'", projectId);
+		mvc.perform(as(pm, get("/api/analytics").param("tz", "UTC")))
+				.andExpect(jsonPath("$.performance.late").value(1))
+				.andExpect(jsonPath("$.performance.onTimeRate").value(0.0));
+	}
+
+	@Test
 	void longPeriodsUseWeeklyPoints() throws Exception {
 		mvc.perform(as(pm, get("/api/analytics").param("from", today.minusDays(99).toString()).param("to", today.toString())))
 				.andExpect(jsonPath("$.granularity").value("WEEK"))

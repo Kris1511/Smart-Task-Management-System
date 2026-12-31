@@ -29,6 +29,7 @@ import com.taskflow.auth.api.UserSummary;
 import com.taskflow.common.cache.CacheProperties;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.error.Exceptions.BadRequestException;
+import com.taskflow.common.web.TimeZones;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.Role;
 import com.taskflow.dashboard.dto.DashboardDtos.ActivityCell;
@@ -99,11 +100,10 @@ class DashboardServiceTest {
 	@Test
 	void activeProjectIsAtRiskWhenOverdueOrPastItsEndDate() {
 		LocalDate today = LocalDate.of(2026, 12, 18);
-		TaskStatisticsSnapshot stats = snapshot(Set.of(1L), Map.of());
-		assertThat(DashboardService.atRisk(new ProjectInfo(1, "overdue tasks", "ACTIVE", null, null), stats, today)).isTrue();
-		assertThat(DashboardService.atRisk(new ProjectInfo(2, "ended", "ACTIVE", null, today.minusDays(1)), stats, today)).isTrue();
-		assertThat(DashboardService.atRisk(new ProjectInfo(3, "ends today", "ACTIVE", null, today), stats, today)).isFalse();
-		assertThat(DashboardService.atRisk(new ProjectInfo(1, "on hold", "ON_HOLD", null, null), stats, today)).isFalse();
+		assertThat(DashboardService.atRisk(new ProjectInfo(1, "overdue tasks", "ACTIVE", null, null), true, today)).isTrue();
+		assertThat(DashboardService.atRisk(new ProjectInfo(2, "ended", "ACTIVE", null, today.minusDays(1)), false, today)).isTrue();
+		assertThat(DashboardService.atRisk(new ProjectInfo(3, "ends today", "ACTIVE", null, today), false, today)).isFalse();
+		assertThat(DashboardService.atRisk(new ProjectInfo(1, "on hold", "ON_HOLD", null, null), true, today)).isFalse();
 	}
 
 	@Test
@@ -146,9 +146,9 @@ class DashboardServiceTest {
 
 	@Test
 	void timeZoneParameter() {
-		assertThat(DashboardService.parseZone(null)).isEqualTo(ZoneId.of("UTC"));
-		assertThat(DashboardService.parseZone(" Europe/London ")).isEqualTo(ZoneId.of("Europe/London"));
-		assertThatThrownBy(() -> DashboardService.parseZone("Nowhere/Land")).isInstanceOf(BadRequestException.class);
-		assertThatThrownBy(() -> DashboardService.parseZone("x".repeat(65))).isInstanceOf(BadRequestException.class);
+		assertThat(TimeZones.parse(null)).isEqualTo(ZoneId.of("UTC"));
+		assertThat(TimeZones.parse(" Europe/London ")).isEqualTo(ZoneId.of("Europe/London"));
+		assertThatThrownBy(() -> TimeZones.parse("Nowhere/Land")).isInstanceOf(BadRequestException.class);
+		assertThatThrownBy(() -> TimeZones.parse("x".repeat(65))).isInstanceOf(BadRequestException.class);
 	}
 }

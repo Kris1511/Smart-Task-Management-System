@@ -10,9 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.task.api.TaskAssignments;
 import com.taskflow.task.entity.Task;
-import com.taskflow.task.entity.TaskEvent;
 import com.taskflow.task.entity.TaskEventType;
-import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
 
 /**
@@ -24,14 +22,13 @@ import com.taskflow.task.repository.TaskRepository;
 public class TaskUnassignService implements TaskAssignments {
 
 	private final TaskRepository tasks;
-	private final TaskEventRepository events;
+	private final TaskHistory history;
 	private final ProjectCache cache;
 	private final Clock clock;
 
-	public TaskUnassignService(TaskRepository tasks, TaskEventRepository events, ProjectCache cache,
-			Clock clock) {
+	TaskUnassignService(TaskRepository tasks, TaskHistory history, ProjectCache cache, Clock clock) {
 		this.tasks = tasks;
-		this.events = events;
+		this.history = history;
 		this.cache = cache;
 		this.clock = clock;
 	}
@@ -42,8 +39,7 @@ public class TaskUnassignService implements TaskAssignments {
 		Instant now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
 		for (Task task : tasks.findOpenByProjectAndAssignee(projectId, userId)) {
 			task.setAssigneeUserId(null);
-			events.save(new TaskEvent(task.getId(), removedByUserId, TaskEventType.ASSIGNEE_CHANGED,
-					Long.toString(userId), null, now));
+			history.record(task, removedByUserId, TaskEventType.ASSIGNEE_CHANGED, Long.toString(userId), null, now);
 		}
 		cache.projectChanged(projectId);
 	}

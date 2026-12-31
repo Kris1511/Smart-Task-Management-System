@@ -13,6 +13,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.common.security.CurrentUserArgumentResolver;
+import com.taskflow.common.security.JwtClaims;
 import com.taskflow.notification.repository.NotificationRepository;
 
 import tools.jackson.core.JacksonException;
@@ -68,7 +69,7 @@ public class LiveHandler extends TextWebSocketHandler {
 			return;
 		}
 		CurrentUser user = CurrentUserArgumentResolver.from(token);
-		CloseStatus refused = connections.signIn(session, user, token.getExpiresAt());
+		CloseStatus refused = connections.signIn(session, user, token.getClaimAsString(JwtClaims.SESSION), token.getExpiresAt());
 		if (refused != null) {
 			connections.close(session, refused);
 			return;

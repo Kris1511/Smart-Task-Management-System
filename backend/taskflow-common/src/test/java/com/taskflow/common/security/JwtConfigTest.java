@@ -1,7 +1,11 @@
 package com.taskflow.common.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -34,7 +38,8 @@ class JwtConfigTest {
 			new SecurityProperties.Jwt(randomSecret(), "taskflow", "taskflow-api");
 
 	private final SecretKey key = JwtConfig.signingKey(SETTINGS.secret());
-	private final JwtDecoder decoder = JwtConfig.decoder(key, SETTINGS);
+	private final RevokedSessions revokedSessions = mock();
+	private final JwtDecoder decoder = JwtConfig.decoder(key, SETTINGS, revokedSessions);
 
 	@Test
 	void validTokenIsAccepted() {
@@ -94,6 +99,23 @@ class JwtConfigTest {
 		String payload = encode(key, validClaims().build()).split("\\.")[1];
 
 		assertThatThrownBy(() -> decoder.decode(header + "." + payload + ".")).isInstanceOf(JwtException.class);
+	}
+
+	@Test
+	void tokenOfASessionThatHasEndedIsRejected() {
+		when(revokedSessions.contains("ended")).thenReturn(true);
+
+		assertRejected(claims -> claims.claim(JwtClaims.SESSION, "ended"));
+		assertThatCode(() -> decoder.decode(encode(key, validClaims().claim(JwtClaims.SESSION, "open").build())))
+				.doesNotThrowAnyException();
+	}
+
+	@Test
+	void redisIsNotAskedAboutTokensThatAreInvalidOrNameNoSession() {
+		assertRejected(claims -> claims.issuer("someone-else").claim(JwtClaims.SESSION, "ended"));
+		decoder.decode(encode(key, validClaims().build()));
+
+		verifyNoInteractions(revokedSessions);
 	}
 
 	@Test

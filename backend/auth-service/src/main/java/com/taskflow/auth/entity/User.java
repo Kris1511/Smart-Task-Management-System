@@ -47,6 +47,10 @@ public class User extends AuditedEntity {
 	@Column(name = "active", nullable = false)
 	private boolean active = true;
 
+	/** A code sent by email is needed besides the password. */
+	@Column(name = "two_factor_enabled", nullable = false)
+	private boolean twoFactorEnabled;
+
 	protected User() {
 		// for JPA
 	}
@@ -108,5 +112,13 @@ public class User extends AuditedEntity {
 
 	public void setActive(boolean active) {
 		this.active = active;
+	}
+
+	public boolean isTwoFactorEnabled() {
+		return twoFactorEnabled;
+	}
+
+	public void setTwoFactorEnabled(boolean twoFactorEnabled) {
+		this.twoFactorEnabled = twoFactorEnabled;
 	}
 }

@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,10 +15,9 @@ public interface NotificationMuteRepository extends JpaRepository<NotificationMu
 
 	List<NotificationMute> findByUserId(long userId);
 
-	@Query("select m.userId from NotificationMute m where m.type = :type and m.userId in :userIds")
+	@Query("select m.userId from NotificationMute m where m.type = :type and m.inAppOff = true and m.userId in :userIds")
 	Set<Long> findUsersMuting(@Param("type") NotificationType type, @Param("userIds") Collection<Long> userIds);
 
-	@Modifying(flushAutomatically = true)
-	@Query("delete from NotificationMute m where m.userId = :userId and m.type = :type")
-	int unmute(@Param("userId") long userId, @Param("type") NotificationType type);
+	@Query("select m.userId from NotificationMute m where m.type = :type and m.emailOff = true and m.userId in :userIds")
+	Set<Long> findUsersWithoutEmail(@Param("type") NotificationType type, @Param("userIds") Collection<Long> userIds);
 }

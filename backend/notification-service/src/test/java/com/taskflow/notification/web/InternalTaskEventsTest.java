@@ -8,6 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,9 +22,9 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 import com.taskflow.common.error.Exceptions.ServiceUnavailableException;
+import com.taskflow.common.events.EventKind;
+import com.taskflow.common.events.HttpEventDelivery;
 import com.taskflow.common.security.Role;
-import com.taskflow.notification.api.HttpTaskEventReceiver;
-import com.taskflow.notification.api.TaskEventReceiver;
 import com.taskflow.support.IntegrationTestSupport;
 import com.taskflow.task.api.TaskNotificationEvent;
 import com.taskflow.task.api.TaskNotificationEvent.Kind;
@@ -28,8 +32,8 @@ import com.taskflow.testsupport.LocalServiceClient;
 import com.taskflow.testsupport.TestUser;
 
 /**
- * Contract test: the real {@link HttpTaskEventReceiver} the task service uses, over real HTTP, against the real
- * endpoint and database.
+ * Contract test: the real {@link HttpEventDelivery} the task service uses, over real HTTP, against the real endpoint and
+ * database.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InternalTaskEventsTest extends IntegrationTestSupport {
@@ -51,8 +55,13 @@ class InternalTaskEventsTest extends IntegrationTestSupport {
 		taskId = newTaskId();
 	}
 
-	private TaskEventReceiver client() {
-		return new HttpTaskEventReceiver(LocalServiceClient.create("notification", port, restClient, serviceTokens, jsonMapper));
+	private void deliver(TaskNotificationEvent event) {
+		deliver(UUID.randomUUID(), event);
+	}
+
+	private void deliver(UUID eventId, TaskNotificationEvent event) {
+		new HttpEventDelivery(LocalServiceClient.create("notification", port, restClient, serviceTokens, jsonMapper))
+				.deliver(eventId.toString(), EventKind.TASK, jsonMapper.writeValueAsString(event));
 	}
 
 	private List<Map<String, Object>> stored() {
@@ -66,12 +75,11 @@ class InternalTaskEventsTest extends IntegrationTestSupport {
 		String actor = pm.getFullName();
 		long pmId = pm.getId();
 		long employeeId = employee.getId();
-		TaskEventReceiver client = client();
-		client.receive(new TaskNotificationEvent(Kind.ASSIGNED, taskId, title, pmId, employeeId, null, pmId, null, null, List.of()));
-		client.receive(new TaskNotificationEvent(Kind.UNASSIGNED, taskId, title, pmId, null, employeeId, pmId, null, null, List.of()));
-		client.receive(new TaskNotificationEvent(Kind.STATUS_CHANGED, taskId, title, pmId, employeeId, null, pmId, "TODO", "DONE", List.of()));
-		client.receive(new TaskNotificationEvent(Kind.UPDATED, taskId, title, pmId, employeeId, null, pmId, null, null, List.of("priority", "due date")));
-		client.receive(new TaskNotificationEvent(Kind.COMMENTED, taskId, title, pmId, employeeId, null, pmId, null, "x".repeat(5000), List.of()));
+		deliver(new TaskNotificationEvent(Kind.ASSIGNED, taskId, title, pmId, employeeId, null, pmId, null, null, List.of()));
+		deliver(new TaskNotificationEvent(Kind.UNASSIGNED, taskId, title, pmId, null, employeeId, pmId, null, null, List.of()));
+		deliver(new TaskNotificationEvent(Kind.STATUS_CHANGED, taskId, title, pmId, employeeId, null, pmId, "TODO", "DONE", List.of()));
+		deliver(new TaskNotificationEvent(Kind.UPDATED, taskId, title, pmId, employeeId, null, pmId, null, null, List.of("priority", "due date")));
+		deliver(new TaskNotificationEvent(Kind.COMMENTED, taskId, title, pmId, employeeId, null, pmId, null, "x".repeat(5000), List.of()));
 
 		assertThat(stored()).allSatisfy(row -> {
 			assertThat(row.get("recipient_user_id")).isEqualTo(employeeId);
@@ -85,10 +93,36 @@ class InternalTaskEventsTest extends IntegrationTestSupport {
 	}
 
 	@Test
+	void anEventThatArrivesAgainChangesNothing() {
+		TestUser guest = createUser(Role.EMPLOYEE);
+		UUID eventId = UUID.randomUUID();
+		TaskNotificationEvent event = new TaskNotificationEvent(Kind.COMMENTED, taskId, "Task", pm.getId(), employee.getId(), null,
+				pm.getId(), null, "Hello", List.of(), List.of(guest.getId()));
+		deliver(eventId, event);
+		deliver(eventId, event);
+		assertThat(stored()).extracting(row -> row.get("recipient_user_id")).containsExactlyInAnyOrder(employee.getId(), guest.getId());
+
+		deliver(event); // the same content as a new event is new
+		assertThat(stored()).hasSize(4);
+	}
+
+	@Test
+	void theSameEventTwiceAtTheSameTimeIsHandledOnce() throws Exception {
+		UUID eventId = UUID.randomUUID();
+		TaskNotificationEvent event = assigned(taskId, "Task", pm, employee);
+		List<CompletableFuture<Void>> deliveries = Stream.generate(() -> CompletableFuture.runAsync(() -> deliver(eventId, event)))
+				.limit(4).toList();
+		for (CompletableFuture<Void> delivery : deliveries) {
+			delivery.get(30, TimeUnit.SECONDS); // every sender is told that it arrived
+		}
+		assertThat(stored()).hasSize(1);
+	}
+
+	@Test
 	void withoutTheAuthServiceNothingIsCreatedAndTheSenderIsTold() {
 		try {
 			directory.setReachable(false);
-			assertThatThrownBy(() -> client().receive(assigned(taskId, "Task", pm, employee)))
+			assertThatThrownBy(() -> deliver(assigned(taskId, "Task", pm, employee)))
 					.isInstanceOf(ServiceUnavailableException.class);
 		}
 		finally {
@@ -100,9 +134,9 @@ class InternalTaskEventsTest extends IntegrationTestSupport {
 	@Test
 	void onlyServicesMaySendEventsAndIncompleteOnesAreRefused() throws Exception {
 		String event = jsonMapper.writeValueAsString(assigned(taskId, "Task", pm, employee));
-		mvc.perform(post(HttpTaskEventReceiver.TASK_EVENTS_PATH).contentType(MediaType.APPLICATION_JSON).content(event))
+		mvc.perform(post(EventKind.Paths.TASK).contentType(MediaType.APPLICATION_JSON).content(event))
 				.andExpect(status().isUnauthorized());
-		mvc.perform(as(createUser(Role.ADMIN), post(HttpTaskEventReceiver.TASK_EVENTS_PATH), event))
+		mvc.perform(as(createUser(Role.ADMIN), post(EventKind.Paths.TASK), event))
 				.andExpect(status().isUnauthorized());
 
 		sendAsService(event.replace("\"ASSIGNED\"", "null")).andExpect(status().isBadRequest())

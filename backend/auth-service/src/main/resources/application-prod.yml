@@ -8,6 +8,15 @@ spring:
     password: ${AUTH_DB_PASSWORD}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      password: ${REDIS_PASSWORD}
+
+taskflow:
+  internal:
+    services:
+      notification: ${NOTIFICATION_SERVICE_URL}
 
 logging:
   level:

@@ -23,6 +23,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,6 +33,7 @@ import com.taskflow.common.config.TimeConfig;
 import com.taskflow.common.error.ErrorResponseWriter;
 import com.taskflow.common.security.JwtClaims;
 import com.taskflow.common.security.JwtConfig;
+import com.taskflow.common.security.RevokedSessions;
 import com.taskflow.common.security.SecurityConfig;
 
 /**
@@ -52,6 +54,9 @@ class InternalSecurityChainTest {
 
 	@Autowired
 	private MockMvc mvc;
+
+	@MockitoBean
+	private RevokedSessions revokedSessions;
 
 	@Test
 	void serviceTokenOpensInternalEndpointsAndNamesTheCaller() throws Exception {

@@ -9,6 +9,7 @@ import com.taskflow.task.entity.RecurrenceFrequency;
 import com.taskflow.task.entity.RecurringTaskStatus;
 import com.taskflow.task.entity.TaskPriority;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -33,19 +34,19 @@ public final class RecurringTaskDtos {
 	 * @param version when changing, as for tasks: 409 if somebody changed the rule since; null = do not check
 	 */
 	public record RecurringTaskRequest(
-			Long projectId,
-			@NotBlank @Size(max = 200) String title,
-			@Size(max = 5000) String description,
-			Long assigneeUserId,
-			TaskPriority priority,
-			@Min(1) @Max(TaskDtos.MAX_ESTIMATE_MINUTES) Integer estimatedMinutes,
-			@NotNull RecurrenceFrequency frequency,
-			@Min(1) @Max(365) Integer interval,
-			@NotNull LocalDate startDate,
-			LocalDate endDate,
-			@NotBlank @Size(max = 64) String timeZone,
-			@Min(0) @Max(30) Integer createDaysBefore,
-			Long version) {
+			@Schema(example = "1") Long projectId,
+			@Schema(example = "Send the monthly report") @NotBlank @Size(max = 200) String title,
+			@Schema(example = "To the whole team") @Size(max = 5000) String description,
+			@Schema(example = "12") Long assigneeUserId,
+			@Schema(example = "MEDIUM") TaskPriority priority,
+			@Schema(example = "60") @Min(1) @Max(TaskDtos.MAX_ESTIMATE_MINUTES) Integer estimatedMinutes,
+			@Schema(example = "MONTHLY") @NotNull RecurrenceFrequency frequency,
+			@Schema(example = "1") @Min(1) @Max(365) Integer interval,
+			@Schema(example = "2027-01-31") @NotNull LocalDate startDate,
+			@Schema(example = "2027-12-31") LocalDate endDate,
+			@Schema(example = "Asia/Kolkata") @NotBlank @Size(max = 64) String timeZone,
+			@Schema(example = "3") @Min(0) @Max(30) Integer createDaysBefore,
+			@Schema(example = "0") Long version) {
 	}
 
 	/**

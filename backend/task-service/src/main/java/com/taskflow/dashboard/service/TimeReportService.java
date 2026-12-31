@@ -20,9 +20,7 @@ import com.taskflow.dashboard.dto.ReportDtos.PersonTime;
 import com.taskflow.dashboard.dto.ReportDtos.ProjectTime;
 import com.taskflow.dashboard.dto.ReportDtos.TaskTimeRow;
 import com.taskflow.dashboard.dto.ReportDtos.TimeReport;
-import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.project.api.ProjectInfo;
-import com.taskflow.project.api.ProjectRef;
 import com.taskflow.task.api.TaskEffort;
 import com.taskflow.task.api.TaskStatistics;
 import com.taskflow.task.api.TimeSpent;
@@ -37,15 +35,12 @@ public class TimeReportService {
 	static final int MAX_TASKS = 50;
 
 	private final AnalyticsService analytics;
-	private final ProjectDirectory projects;
 	private final TaskStatistics tasks;
 	private final UserDirectory users;
 	private final Clock clock;
 
-	public TimeReportService(AnalyticsService analytics, ProjectDirectory projects, TaskStatistics tasks,
-			UserDirectory users, Clock clock) {
+	public TimeReportService(AnalyticsService analytics, TaskStatistics tasks, UserDirectory users, Clock clock) {
 		this.analytics = analytics;
-		this.projects = projects;
 		this.tasks = tasks;
 		this.users = users;
 		this.clock = clock;
@@ -54,9 +49,11 @@ public class TimeReportService {
 	public TimeReport report(CurrentUser actor, LocalDate from, LocalDate to, ZoneId zone, Long projectId) {
 		ReportService.requireReportRole(actor);
 		DateRange range = DateRange.resolve(from, to, zone, clock, ReportService.DEFAULT_DAYS);
-		Map<Long, String> names = projects
-				.viewable(analytics.scope(actor, projectId).stream().map(ProjectInfo::id).toList(), actor).values().stream()
-				.filter(ProjectRef::canManage).collect(Collectors.toMap(ProjectRef::id, ProjectRef::name));
+		return report(analytics.managed(actor, projectId), range, MAX_TASKS);
+	}
+
+	TimeReport report(List<ProjectInfo> managed, DateRange range, int maxTasks) {
+		Map<Long, String> names = managed.stream().collect(Collectors.toMap(ProjectInfo::id, ProjectInfo::name));
 		List<TimeSpent> spent = tasks.timeSpent(names.keySet(), range.start(), range.end());
 
 		List<ProjectTime> byProject = groups(spent, TimeSpent::projectId).entrySet().stream()
@@ -76,17 +73,17 @@ public class TimeReportService {
 						.thenComparingLong(PersonTime::userId))
 				.toList();
 
-		return new TimeReport(Instant.now(clock), zone.getId(), range.from(), range.to(), seconds(spent), byProject,
-				byPerson, topTasks(spent, names));
+		return new TimeReport(Instant.now(clock), range.zone().getId(), range.from(), range.to(), seconds(spent), byProject,
+				byPerson, topTasks(spent, names, maxTasks));
 	}
 
-	private List<TaskTimeRow> topTasks(List<TimeSpent> spent, Map<Long, String> projectNames) {
+	private List<TaskTimeRow> topTasks(List<TimeSpent> spent, Map<Long, String> projectNames, int maxTasks) {
 		record Row(long taskId, long projectId, long seconds) {
 		}
 		List<Row> top = groups(spent, TimeSpent::taskId).entrySet().stream()
 				.map(e -> new Row(e.getKey(), e.getValue().get(0).projectId(), seconds(e.getValue())))
 				.sorted(Comparator.comparingLong(Row::seconds).reversed().thenComparingLong(Row::taskId))
-				.limit(MAX_TASKS).toList();
+				.limit(maxTasks).toList();
 		Map<Long, TaskEffort> effort = tasks.effort(top.stream().map(Row::taskId).toList());
 		return top.stream().map(r -> {
 			TaskEffort e = effort.get(r.taskId());

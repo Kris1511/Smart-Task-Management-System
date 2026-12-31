@@ -1,8 +1,14 @@
 package com.taskflow.testsupport;
 
+import java.util.UUID;
+
+import javax.sql.DataSource;
+
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -18,6 +24,15 @@ public class TestcontainersConfiguration {
 	public static final String MYSQL_IMAGE = "mysql:8.4.13";
 
 	private static final MySQLContainer MYSQL = new MySQLContainer(DockerImageName.parse(MYSQL_IMAGE));
+
+	/** A new, empty database of its own on the same server, for tests of the migrations themselves. */
+	static DataSource newDatabase() {
+		MYSQL.start();
+		String name = "extra_" + UUID.randomUUID().toString().replace("-", "");
+		// Testcontainers gives root the same password as the normal user.
+		new JdbcTemplate(new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())).execute("CREATE DATABASE " + name);
+		return new DriverManagerDataSource(MYSQL.getJdbcUrl().replace("/" + MYSQL.getDatabaseName(), "/" + name), "root", MYSQL.getPassword());
+	}
 
 	@Bean
 	@ServiceConnection

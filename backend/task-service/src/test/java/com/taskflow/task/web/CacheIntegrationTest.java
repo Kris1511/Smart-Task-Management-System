@@ -51,6 +51,10 @@ class CacheIntegrationTest extends TaskTestSupport {
 		return body(user, get("/api/dashboard/summary").param("tz", "Asia/Kolkata"));
 	}
 
+	private String insights(TestUser user) throws Exception {
+		return body(user, get("/api/dashboard/insights").param("tz", "Asia/Kolkata"));
+	}
+
 	private String progress(TestUser user) throws Exception {
 		return body(user, get("/api/tasks/progress").param("projectIds", Long.toString(projectId)));
 	}
@@ -83,6 +87,24 @@ class CacheIntegrationTest extends TaskTestSupport {
 		// The counts are the same for everyone who may see the project; the dashboard belongs to one user.
 		assertThat(progress(employee)).isEqualTo(progress);
 		assertThat(dashboard(employee)).isNotEqualTo(dashboard);
+	}
+
+	/** The lists and trends of the dashboard follow the same rules as its figures. */
+	@Test
+	void insightsAreCachedPerPersonUntilSomethingChanges() throws Exception {
+		String before = insights(pm);
+		insertBehindTheScenes();
+		assertThat(insights(pm)).isEqualTo(before);
+		assertThat(redis.hasKey("dashboard:insights:user:" + pm.getId())).isTrue();
+		assertThat(insights(employee)).as("not the copy of somebody else").isNotEqualTo(before);
+
+		mvc.perform(as(employee, patch("/api/tasks/" + taskId + "/status"), "{\"status\":\"DONE\"}")).andExpect(status().isOk());
+		String after = insights(pm);
+		assertThat(number(after, "$.weeks[7].created")).as("the unreported task is counted now").isEqualTo(2);
+		assertThat(number(after, "$.weeks[7].completed")).isEqualTo(1);
+
+		projects.removeMemberUnreported(projectId, employee.getId());
+		assertThat(number(insights(employee), "$.weeks[7].created")).as("access is asked every time").isZero();
 	}
 
 	/** Copies that expire are computed again, so even an unreported change does not stay hidden. */

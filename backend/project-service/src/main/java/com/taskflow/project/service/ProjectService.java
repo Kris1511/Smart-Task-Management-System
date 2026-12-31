@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.auth.api.UserSummary;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
 import com.taskflow.common.cache.CacheProperties;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.error.Exceptions.BadRequestException;
@@ -52,6 +55,7 @@ public class ProjectService {
 	private final UserDirectory directory;
 	private final ProjectCache cache;
 	private final CacheProperties ttl;
+	private final AuditTrail audit;
 	private final Clock clock;
 
 	/** The part of a project's summary that takes a count and a question to the auth service; the same for every viewer. */
@@ -59,13 +63,14 @@ public class ProjectService {
 	}
 
 	public ProjectService(ProjectRepository projects, ProjectMemberRepository members, ProjectAccess access,
-			UserDirectory directory, ProjectCache cache, CacheProperties ttl, Clock clock) {
+			UserDirectory directory, ProjectCache cache, CacheProperties ttl, AuditTrail audit, Clock clock) {
 		this.projects = projects;
 		this.members = members;
 		this.access = access;
 		this.directory = directory;
 		this.cache = cache;
 		this.ttl = ttl;
+		this.audit = audit;
 		this.clock = clock;
 	}
 
@@ -81,6 +86,7 @@ public class ProjectService {
 		project.setDescription(blankToNull(request.description()));
 		project.setDates(request.startDate(), request.endDate());
 		projects.saveAndFlush(project);
+		audit.record(AuditAction.PROJECT_CREATED, actor.id(), Subject.project(project.getId(), project.getName()));
 		ProjectMember owner = members.save(new ProjectMember(project.getId(), actor.id(), ProjectRole.OWNER, now()));
 		return toResponses(List.of(project), actor, Map.of(project.getId(), owner), this::loadDetails).get(0);
 	}
@@ -116,11 +122,13 @@ public class ProjectService {
 		if (request.version() != null && request.version() != project.getVersion()) {
 			throw new ConflictException("This project was changed by someone else. Reload it and make your changes again.");
 		}
+		ProjectChanges changes = new ProjectChanges(project);
 		project.setName(request.name().trim());
 		project.setDescription(blankToNull(request.description()));
 		project.setStatus(request.status());
 		project.setDates(request.startDate(), request.endDate());
 		projects.saveAndFlush(project);
+		changes.record(audit, actor.id());
 		cache.projectChanged(projectId);
 		return toResponse(granted, actor, this::loadDetails);
 	}
@@ -129,6 +137,9 @@ public class ProjectService {
 	@Transactional
 	public void archive(long projectId, CurrentUser actor) {
 		Project project = access.manage(projectId, actor, true).project();
+		if (!project.isArchived()) {
+			audit.record(AuditAction.PROJECT_ARCHIVED, actor.id(), Subject.project(projectId, project.getName()));
+		}
 		project.archive(now());
 		cache.projectChanged(projectId);
 	}
@@ -136,8 +147,12 @@ public class ProjectService {
 	@Transactional
 	public ProjectResponse restore(long projectId, CurrentUser actor) {
 		Access granted = access.manage(projectId, actor, true);
-		granted.project().restore();
-		projects.saveAndFlush(granted.project());
+		Project project = granted.project();
+		if (project.isArchived()) {
+			audit.record(AuditAction.PROJECT_RESTORED, actor.id(), Subject.project(projectId, project.getName()));
+		}
+		project.restore();
+		projects.saveAndFlush(project);
 		cache.projectChanged(projectId);
 		return toResponse(granted, actor, this::loadDetails);
 	}

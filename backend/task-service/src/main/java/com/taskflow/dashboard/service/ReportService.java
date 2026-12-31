@@ -86,7 +86,7 @@ public class ReportService {
 		Instant now = Instant.now(clock);
 		Map<Long, ProjectInfo> scope = analytics.scope(actor, projectId).stream()
 				.collect(Collectors.toMap(ProjectInfo::id, Function.identity()));
-		List<TaskRecord> records = tasks.tasksOpenDuring(scope.keySet(), range.start(), range.end(), MAX_TASK_ROWS + 1);
+		List<TaskRecord> records = tasks.tasksOpenDuring(scope.keySet(), range.start(), range.end(), null, MAX_TASK_ROWS + 1);
 		if (records.size() > MAX_TASK_ROWS) {
 			throw new BadRequestException("More than " + MAX_TASK_ROWS
 					+ " tasks match. Choose a shorter period or a single project.");
@@ -103,7 +103,7 @@ public class ReportService {
 		Csv csv = new Csv().row("Task ID", "Project", "Title", "Status", "Priority", "Assignee", "Reporter",
 				"Created", "Due", "Completed", "Overdue now");
 		for (TaskRecord t : records) {
-			boolean overdue = t.dueAt() != null && t.dueAt().isBefore(now) && !"DONE".equals(t.status());
+			boolean overdue = ReportExportService.isOverdue(t, now);
 			csv.row(t.id(), scope.get(t.projectId()).name(), t.title(), t.status(), t.priority(),
 					t.assigneeUserId() == null ? null : name(names, t.assigneeUserId()), name(names, t.reporterUserId()),
 					local(t.createdAt(), zone), local(t.dueAt(), zone), local(t.completedAt(), zone), overdue ? "yes" : "no");

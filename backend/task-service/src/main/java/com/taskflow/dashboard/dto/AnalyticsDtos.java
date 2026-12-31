@@ -20,7 +20,28 @@ public final class AnalyticsDtos {
 
 	public record AnalyticsSummary(Instant generatedAt, String timeZone, LocalDate from, LocalDate to,
 			Granularity granularity, Totals totals, List<TrendPoint> trend, List<StatusCount> statusDistribution,
-			List<PriorityCount> priorityDistribution, List<ProjectRow> projects, List<WorkloadRow> workload) {
+			List<PriorityCount> priorityDistribution, List<ProjectRow> projects, List<WorkloadRow> workload,
+			Performance performance) {
+	}
+
+	/**
+	 * How the work of the period went.
+	 *
+	 * @param createdBefore         and {@code completedBefore}: in the period of the same length just before, to compare with
+	 * @param averageCompletionDays from creation to completion, for the tasks completed in the period; null if there are none
+	 * @param onTimeRate            {@code onTime ÷ (onTime + late)}, null if no completed task had a due date
+	 */
+	public record Performance(long createdBefore, long completedBefore, Double averageCompletionDays, long onTime, long late,
+			Double onTimeRate, Effort effort) {
+	}
+
+	/**
+	 * Estimated against recorded time, for completed tasks that have both.
+	 *
+	 * @param tasks        how many they are
+	 * @param tasksLeftOut completed tasks without an estimate or without recorded time
+	 */
+	public record Effort(long tasks, long estimatedMinutes, long trackedSeconds, long tasksLeftOut) {
 	}
 
 	/** {@code created}/{@code completed}: in the period. {@code open}/{@code overdue}: right now. */

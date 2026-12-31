@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.taskflow.task.api.TaskCompletion;
 import com.taskflow.task.entity.Task;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
@@ -140,15 +141,68 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
 	List<ProjectInstant> findCompletedBetween(@Param("projectIds") Collection<Long> projectIds,
 			@Param("from") Instant from, @Param("to") Instant to);
 
-	/** Tasks that were unfinished at some point in [from, to): created before {@code to}, not completed before {@code from}. */
+	/**
+	 * Tasks that were unfinished at some point in [from, to): created before {@code to}, not completed before {@code from}.
+	 * Only those after the given project and task; 0 and 0 to start.
+	 */
 	@Query("""
 			select t from Task t
 			where t.deletedAt is null and t.projectId in :projectIds and t.createdAt < :to
 			  and (t.completedAt is null or t.completedAt >= :from)
-			order by t.projectId, t.createdAt, t.id
+			  and (t.projectId > :afterProjectId or (t.projectId = :afterProjectId and t.id > :afterId))
+			order by t.projectId, t.id
 			""")
 	List<Task> findOpenDuring(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
-			@Param("to") Instant to, Pageable limit);
+			@Param("to") Instant to, @Param("afterProjectId") long afterProjectId, @Param("afterId") long afterId,
+			Pageable limit);
+
+	@Query("""
+			select count(t) from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.createdAt < :to
+			  and (t.completedAt is null or t.completedAt >= :from)
+			""")
+	long countOpenDuring(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to);
+
+	/** Unfinished tasks due before {@code to}, and after {@code from} or, with a higher ID, exactly then. */
+	@Query("""
+			select t from Task t
+			where t.deletedAt is null and t.projectId in :projectIds
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			  and (:assigneeId is null or t.assigneeUserId = :assigneeId)
+			  and t.dueAt < :to and (t.dueAt > :from or (t.dueAt = :from and t.id > :afterId))
+			order by t.dueAt, t.id
+			""")
+	List<Task> findDue(@Param("projectIds") Collection<Long> projectIds, @Param("assigneeId") Long assigneeId,
+			@Param("from") Instant from, @Param("afterId") long afterId, @Param("to") Instant to, Pageable limit);
+
+	@Query("""
+			select count(t) from Task t
+			where t.deletedAt is null and t.projectId in :projectIds
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			  and (:assigneeId is null or t.assigneeUserId = :assigneeId)
+			  and t.dueAt >= :from and t.dueAt < :to
+			""")
+	long countDue(@Param("projectIds") Collection<Long> projectIds, @Param("assigneeId") Long assigneeId,
+			@Param("from") Instant from, @Param("to") Instant to);
+
+	@Query("""
+			select t.assigneeUserId as userId, count(t) as tasks from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.assigneeUserId is not null
+			  and t.status <> com.taskflow.task.entity.TaskStatus.DONE
+			  and t.dueAt >= :from and t.dueAt < :to
+			group by t.assigneeUserId
+			""")
+	List<AssigneeCount> countDueByAssignee(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to);
+
+	@Query("""
+			select new com.taskflow.task.api.TaskCompletion(t.projectId, t.assigneeUserId, t.createdAt, t.dueAt, t.completedAt)
+			from Task t
+			where t.deletedAt is null and t.projectId in :projectIds and t.completedAt >= :from and t.completedAt < :to
+			""")
+	List<TaskCompletion> findCompletions(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to);
 
 	interface ProjectInstant {
 		long getProjectId();

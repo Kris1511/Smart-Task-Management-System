@@ -1,0 +1,3 @@
+INSERT INTO notification_mutes (user_id, type, created_at) VALUES
+    (1, 'TASK_UPDATED', '2026-01-02 03:04:05.123456'), (1, 'TASK_COMMENTED', '2026-01-02 03:04:05'), (2, 'TASK_DUE_SOON', '2026-01-02 03:04:05'),
+    (2, 'TASK_STATUS_CHANGED', '2026-01-02 03:04:05');

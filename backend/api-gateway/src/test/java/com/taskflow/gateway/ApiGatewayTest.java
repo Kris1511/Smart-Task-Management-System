@@ -107,7 +107,8 @@ class ApiGatewayTest {
 			"GET, /api/tasks, task", "PATCH, /api/tasks/12/status, task", "GET, /api/tasks/progress, task",
 			"GET, /api/dashboard/summary, task", "GET, /api/team, task", "GET, /api/analytics, task",
 			"GET, /api/reports/projects, task", "GET, /api/reports/tasks.csv, task",
-			"GET, /api/notifications, notification", "PUT, /api/notifications/preferences, notification" })
+			"GET, /api/notifications, notification", "PUT, /api/notifications/preferences, notification",
+			"GET, /api/audit, notification", "GET, /api/system/status, notification" })
 	void eachPathGoesToTheServiceThatOwnsIt(String method, String path, String owner) throws Exception {
 		HttpResponse<String> response = send(request(path).method(method, BodyPublishers.noBody()));
 
@@ -136,7 +137,8 @@ class ApiGatewayTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "/internal/users/lookup", "/internal/projects/visible-ids", "/internal/tasks/due",
-			"/internal/notifications/task-events", "/api/internal/tasks/due", "/api", "/api/unknown", "/api/projectsx",
+			"/internal/notifications/task-events", "/internal/status", "/internal/audit", "/internal/emails/account", "/api/internal/tasks/due", "/api", "/api/unknown", "/api/projectsx",
+			"/api/docs", "/api/docs/auth", "/api/docs/ui", "/api/docs/spec", "/api/docs/spec/swagger-config",
 			"/actuator", "/actuator/info", "/actuator/env", "/actuator/gateway/routes", "/actuator/beans", "/",
 			"/index.html" })
 	void anythingElseIsNotFoundAndReachesNoService(String path) throws Exception {

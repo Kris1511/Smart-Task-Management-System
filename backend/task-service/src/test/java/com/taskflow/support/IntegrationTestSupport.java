@@ -13,6 +13,7 @@ import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
 import com.taskflow.testsupport.FakeAuthConfiguration;
 import com.taskflow.testsupport.FakeUserDirectory;
+import com.taskflow.testsupport.RecordingEventDelivery;
 import com.taskflow.testsupport.RecordingProjectEventReceiver;
 import com.taskflow.testsupport.RedisTestConfiguration;
 import com.taskflow.testsupport.TestAccessTokens;
@@ -23,12 +24,12 @@ import com.taskflow.testsupport.TestcontainersConfiguration;
  * Base for full-stack tests against real MySQL. All subclasses share one Spring context and one
  * container, so every test creates its own people instead of relying on clean tables. The auth service is
  * replaced by a {@link FakeUserDirectory}, the project service by a {@link FakeProjectDirectory} and the notification
- * service by a {@link RecordingTaskEventReceiver}.
+ * service by a {@link RecordingEventDelivery}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, RedisTestConfiguration.class, FakeAuthConfiguration.class,
-		FakeProjectDirectory.class, RecordingTaskEventReceiver.class, RecordingProjectEventReceiver.class })
+		FakeProjectDirectory.class, RecordingEventDelivery.class, RecordingProjectEventReceiver.class })
 public abstract class IntegrationTestSupport {
 
 	@Autowired
@@ -41,7 +42,7 @@ public abstract class IntegrationTestSupport {
 	protected FakeProjectDirectory projects;
 
 	@Autowired
-	protected RecordingTaskEventReceiver notificationService;
+	protected RecordingEventDelivery notificationService;
 
 	@Autowired
 	protected RecordingProjectEventReceiver projectSignals;

@@ -14,6 +14,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { ROLE_LABELS } from '../../utils/format'
 import { useAuth } from '../auth/AuthContext'
 import { passwordError } from '../auth/validation'
+import { ProfileTabs } from './ProfileTabs'
 
 /** Your own account: name and job title, and password. Email and role are managed by an administrator. */
 export function ProfilePage() {
@@ -31,6 +32,7 @@ export function ProfilePage() {
           </>
         }
       />
+      <ProfileTabs />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-4">
           <Card>

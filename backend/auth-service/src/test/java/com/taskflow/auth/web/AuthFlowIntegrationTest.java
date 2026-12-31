@@ -201,6 +201,13 @@ class AuthFlowIntegrationTest extends IntegrationTestSupport {
 		assertThat(Long.parseLong(blocked.getResponse().getHeader(HttpHeaders.RETRY_AFTER))).isPositive();
 	}
 
+	/** The description of the API is off unless it is switched on (see ServiceBaselineTests). */
+	@Test
+	void theApiIsNotDescribedUnasked() throws Exception {
+		mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/v3/api-docs").header(HttpHeaders.AUTHORIZATION, bearer(createUser(Role.ADMIN)))).andExpect(status().isNotFound());
+	}
+
 	@Test
 	void bootstrapAdministratorWasCreatedAndCanSignIn() throws Exception {
 		MvcResult result = login("admin@test.local", "Admin-Test-Pass-1");

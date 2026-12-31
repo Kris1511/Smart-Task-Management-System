@@ -14,13 +14,25 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 
-import com.taskflow.common.error.Exceptions.TooManyRequestsException;
 import com.taskflow.auth.security.AuthSecurityProperties;
+import com.taskflow.common.error.Exceptions.TooManyRequestsException;
+import com.taskflow.common.redis.RedisAccess;
 
+/** Without Redis. {@link LoginRateLimiterWithRedisTest} runs the same tests with it. */
 class LoginRateLimiterTest {
 
 	private final MutableClock clock = new MutableClock(Instant.parse("2026-01-01T10:00:00Z"));
-	private final LoginRateLimiter limiter = new LoginRateLimiter(properties(3, 5, Duration.ofMinutes(15)), clock);
+	private final LoginRateLimiter limiter = newLimiter();
+
+	/** Another instance of the service. */
+	protected LoginRateLimiter newLimiter() {
+		return new LoginRateLimiter(properties(3, 5, Duration.ofMinutes(15)), redis(), clock);
+	}
+
+	/** None: every attempt to use it fails. */
+	protected RedisAccess redis() {
+		return new RedisAccess(null);
+	}
 
 	@Test
 	void blocksEmailAfterMaxFailuresWithRetryAfter() {
@@ -77,7 +89,7 @@ class LoginRateLimiterTest {
 		assertThatCode(() -> limiter.checkAllowed("a@x.test", "10.0.0.1")).doesNotThrowAnyException();
 	}
 
-	private void fail(String email, String ip, int times) {
+	protected void fail(String email, String ip, int times) {
 		for (int i = 0; i < times; i++) {
 			limiter.recordFailure(email, ip);
 		}
@@ -86,7 +98,7 @@ class LoginRateLimiterTest {
 	private static AuthSecurityProperties properties(int perEmail, int perIp, Duration window) {
 		return new AuthSecurityProperties(new AuthSecurityProperties.AccessToken(Duration.ofMinutes(15)),
 				new AuthSecurityProperties.Refresh(Duration.ofDays(7), "c", "/api/auth", true, Duration.ofSeconds(30)),
-				new AuthSecurityProperties.LoginRateLimit(perEmail, perIp, window));
+				new AuthSecurityProperties.LoginRateLimit(perEmail, perIp, window), null, null, null);
 	}
 
 	private static final class MutableClock extends Clock {

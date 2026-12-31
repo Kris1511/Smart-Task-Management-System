@@ -43,3 +43,9 @@ export const TREND_COLORS = {
   created: '#8a8a8a',
   completed: '#1c1c1c',
 } as const
+
+/** Estimated next to recorded time: the same two shades, each bar with its value in words. */
+export const EFFORT_COLORS = {
+  estimated: '#8a8a8a',
+  recorded: '#1c1c1c',
+} as const

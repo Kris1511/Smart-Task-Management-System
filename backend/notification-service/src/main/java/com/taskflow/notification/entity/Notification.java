@@ -120,6 +120,11 @@ public class Notification {
 		return readAt;
 	}
 
+	/** A second notification with the same key cannot be stored. */
+	public String getDedupeKey() {
+		return dedupeKey;
+	}
+
 	public Instant getCreatedAt() {
 		return createdAt;
 	}

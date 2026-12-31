@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.taskflow.common.error.Exceptions.ServiceUnavailableException;
+import com.taskflow.common.jobs.Jobs;
 import com.taskflow.common.security.Role;
 import com.taskflow.notification.service.DueSoonReminderScheduler;
 import com.taskflow.notification.service.DueSoonReminderService;
@@ -34,6 +35,9 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
 
 	@Autowired
 	private DueSoonReminderService reminders;
+
+	@Autowired
+	private Jobs jobs;
 
 	private TestUser pm;
 	private TestUser employee;
@@ -260,7 +264,7 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
 	@Test
 	void remindersMissedDuringAnOutageAreSentByTheNextRun() {
 		dueTasks.put(new DueTask(taskId, "Due soon", employee.getId(), Instant.now().plus(3, ChronoUnit.HOURS)));
-		DueSoonReminderScheduler scheduler = new DueSoonReminderScheduler(reminders);
+		DueSoonReminderScheduler scheduler = new DueSoonReminderScheduler(reminders, jobs);
 		try {
 			dueTasks.setReachable(false);
 			assertThatThrownBy(reminders::sendDueSoonReminders).isInstanceOf(ServiceUnavailableException.class);

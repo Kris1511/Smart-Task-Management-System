@@ -36,9 +36,8 @@ public class ProjectRows {
 				.sorted(Comparator.comparing(ProjectInfo::name, String.CASE_INSENSITIVE_ORDER).thenComparingLong(ProjectInfo::id))
 				.map(p -> {
 					ProjectTaskCounts c = counts.getOrDefault(p.id(), new ProjectTaskCounts(0, 0, 0));
-					Double progress = c.total() == 0 ? null : Math.round(c.done() * 1000.0 / c.total()) / 1000.0;
 					return new ProjectRow(p.id(), p.name(), p.status(), p.startDate(), p.endDate(), c.total(), c.done(),
-							c.open(), c.overdue(), progress, createdBy.getOrDefault(p.id(), 0L),
+							c.open(), c.overdue(), progress(c), createdBy.getOrDefault(p.id(), 0L),
 							completedBy.getOrDefault(p.id(), 0L));
 				})
 				.toList();
@@ -49,6 +48,11 @@ public class ProjectRows {
 		List<Long> ids = projects.stream().map(ProjectInfo::id).toList();
 		return rows(projects, now, tasks.createdBetween(ids, range.start(), range.end()),
 				tasks.completedBetween(ids, range.start(), range.end()));
+	}
+
+	/** Done ÷ total, null without tasks. */
+	static Double progress(ProjectTaskCounts counts) {
+		return counts.total() == 0 ? null : CompletedWork.round((double) counts.done() / counts.total(), 3);
 	}
 
 	private static Map<Long, Long> countByProject(List<ProjectTimestamp> events) {

@@ -19,6 +19,7 @@ import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
 import com.taskflow.testsupport.FakeAuthConfiguration;
 import com.taskflow.testsupport.FakeUserDirectory;
+import com.taskflow.testsupport.RecordingEventDelivery;
 import com.taskflow.testsupport.RecordingProjectEventReceiver;
 import com.taskflow.testsupport.RedisTestConfiguration;
 import com.taskflow.testsupport.TestAccessTokens;
@@ -32,7 +33,7 @@ import com.taskflow.testsupport.TestcontainersConfiguration;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, RedisTestConfiguration.class, FakeAuthConfiguration.class,
-		FakeTaskAssignments.class, RecordingProjectEventReceiver.class })
+		FakeTaskAssignments.class, RecordingEventDelivery.class, RecordingProjectEventReceiver.class })
 public abstract class IntegrationTestSupport {
 
 	@Autowired
@@ -45,7 +46,10 @@ public abstract class IntegrationTestSupport {
 	protected FakeTaskAssignments taskService;
 
 	@Autowired
-	protected RecordingProjectEventReceiver notificationService;
+	protected RecordingEventDelivery notificationService;
+
+	@Autowired
+	protected RecordingProjectEventReceiver projectSignals;
 
 	@Autowired
 	protected JdbcTemplate jdbc;

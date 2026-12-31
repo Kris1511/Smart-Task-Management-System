@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleSlash, KeyRound, Pencil, UserPlus } from 'lucide-react'
+import { CheckCircle2, CircleSlash, History, KeyRound, Pencil, ShieldCheck, ShieldOff, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { ROLES, type Role, type User, type UserQuery } from '../../api/types'
 import { Avatar } from '../../components/ui/Avatar'
@@ -13,7 +13,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { formatDate, ROLE_LABELS } from '../../utils/format'
 import { useAuth } from '../auth/AuthContext'
 import { useUsers } from './queries'
-import { CreateUserDialog, EditUserDialog, ResetPasswordDialog } from './UserDialogs'
+import { CreateUserDialog, DisableTwoFactorDialog, EditUserDialog, ResetPasswordDialog, SignInHistoryDialog } from './UserDialogs'
 
 const PAGE_SIZE = 20
 
@@ -52,6 +52,8 @@ export function UsersPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<User | null>(null)
   const [resetting, setResetting] = useState<User | null>(null)
+  const [unprotecting, setUnprotecting] = useState<User | null>(null)
+  const [reviewing, setReviewing] = useState<User | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   /** Any filter change goes back to the first page. */
@@ -91,7 +93,21 @@ export function UsersPage() {
       className: 'hidden md:table-cell',
       render: (user) => user.jobTitle ?? <span className="text-ink-subtle">—</span>,
     },
-    { key: 'status', header: 'Status', render: (user) => <AccountStatusBadge active={user.active} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (user) => (
+        <div className="flex flex-wrap gap-1">
+          <AccountStatusBadge active={user.active} />
+          {user.twoFactorEnabled && (
+            <Badge>
+              <ShieldCheck className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+              Two-factor
+            </Badge>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'created',
       header: 'Added',
@@ -110,6 +126,14 @@ export function UsersPage() {
           <IconButton label={`Reset password for ${user.fullName}`} onClick={() => setResetting(user)}>
             <KeyRound className="h-4 w-4" />
           </IconButton>
+          <IconButton label={`Sign-in history of ${user.fullName}`} onClick={() => setReviewing(user)}>
+            <History className="h-4 w-4" />
+          </IconButton>
+          {user.twoFactorEnabled && (
+            <IconButton label={`Turn off two-factor sign-in for ${user.fullName}`} onClick={() => setUnprotecting(user)}>
+              <ShieldOff className="h-4 w-4" />
+            </IconButton>
+          )}
         </div>
       ),
     },
@@ -218,6 +242,17 @@ export function UsersPage() {
           }}
         />
       )}
+      {unprotecting && (
+        <DisableTwoFactorDialog
+          user={unprotecting}
+          onClose={() => setUnprotecting(null)}
+          onDone={(user) => {
+            setUnprotecting(null)
+            setNotice(`Two-factor sign-in was turned off for ${user.fullName}.`)
+          }}
+        />
+      )}
+      {reviewing && <SignInHistoryDialog user={reviewing} onClose={() => setReviewing(null)} />}
     </>
   )
 }

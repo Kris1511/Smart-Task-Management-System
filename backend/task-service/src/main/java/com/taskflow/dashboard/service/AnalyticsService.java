@@ -22,6 +22,7 @@ import com.taskflow.common.error.Exceptions.NotFoundException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.dashboard.dto.AnalyticsDtos.AnalyticsSummary;
 import com.taskflow.dashboard.dto.AnalyticsDtos.Granularity;
+import com.taskflow.dashboard.dto.AnalyticsDtos.Performance;
 import com.taskflow.dashboard.dto.AnalyticsDtos.ProjectRow;
 import com.taskflow.dashboard.dto.AnalyticsDtos.Totals;
 import com.taskflow.dashboard.dto.AnalyticsDtos.TrendPoint;
@@ -29,6 +30,7 @@ import com.taskflow.dashboard.dto.DashboardDtos.PriorityCount;
 import com.taskflow.dashboard.dto.DashboardDtos.StatusCount;
 import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.project.api.ProjectInfo;
+import com.taskflow.project.api.ProjectRef;
 import com.taskflow.task.api.ProjectTimestamp;
 import com.taskflow.task.api.TaskStatistics;
 import com.taskflow.task.api.TaskStatisticsSnapshot;
@@ -82,7 +84,16 @@ public class AnalyticsService {
 				snapshot.byStatus().entrySet().stream().map(e -> new StatusCount(e.getKey(), e.getValue())).toList(),
 				snapshot.openByPriority().entrySet().stream().map(e -> new PriorityCount(e.getKey(), e.getValue())).toList(),
 				rows,
-				DashboardService.workload(people, directory, snapshot.openByAssignee()));
+				DashboardService.workload(people, directory, snapshot.openByAssignee()),
+				performance(ids, range));
+	}
+
+	private Performance performance(List<Long> ids, DateRange range) {
+		DateRange before = range.before();
+		CompletedWork work = CompletedWork.of(tasks.completions(ids, range.start(), range.end()));
+		return new Performance(tasks.createdBetween(ids, before.start(), before.end()).size(),
+				tasks.completedBetween(ids, before.start(), before.end()).size(), work.averageDays(), work.onTime(), work.late(),
+				work.onTimeRate(), CompletedWork.effort(tasks.completedEffort(ids, range.start(), range.end())));
 	}
 
 	/** The visible live projects, or the one asked for (404 if the caller cannot see it). */
@@ -97,6 +108,16 @@ public class AnalyticsService {
 			throw new NotFoundException("Project not found.");
 		}
 		return List.of(chosen);
+	}
+
+	/**
+	 * The projects of {@link #scope} that the caller manages: a project manager can be a plain member elsewhere. For
+	 * figures about single people.
+	 */
+	List<ProjectInfo> managed(CurrentUser actor, Long projectId) {
+		List<ProjectInfo> scope = scope(actor, projectId);
+		Map<Long, ProjectRef> refs = projects.viewable(scope.stream().map(ProjectInfo::id).toList(), actor);
+		return scope.stream().filter(p -> refs.containsKey(p.id()) && refs.get(p.id()).canManage()).toList();
 	}
 
 	/** Every bucket of the period is present, including empty ones. */

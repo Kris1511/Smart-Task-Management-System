@@ -6,8 +6,14 @@ All endpoints are served under `/api` through the gateway. JSON uses camelCase. 
 Everything described here is implemented; what a later phase will add is marked with that phase. Which service answers which
 path: [Gateway](#gateway). How the services depend on each other: [README](../README.md#architecture).
 
+**To read and try out in the browser:** `/api/docs` on the gateway, for example http://localhost:8080/api/docs. It lists every public
+endpoint with its fields, an example and the possible errors, straight from the code. Get a token with *POST /api/auth/login*, press
+*Authorize* and paste the `accessToken`. The page is on in development and off (`404`) everywhere else, unless `API_DOCS_ENABLED=true` is
+set. This document explains the rules behind it.
+
 **Authentication.** Every endpoint requires `Authorization: Bearer <accessToken>` unless marked *public*
-(default-deny). Public: `POST /api/auth/login`, `/refresh`, `/logout`, and `GET /actuator/health/**`.
+(default-deny). Public: `POST /api/auth/login`, `/login/code`, `/login/code/resend`, `/refresh`, `/logout`, `/password/forgot`,
+`/password/reset`, and `GET /actuator/health/**`. Do not send an access token with these: one that has expired is refused here too.
 
 ---
 
@@ -37,14 +43,18 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | `VALIDATION_FAILED` | 400 | Bean Validation failed on body or parameters (`fieldErrors` lists each field) |
 | `MALFORMED_REQUEST` | 400 | Body missing or not valid JSON |
 | `BAD_REQUEST` | 400 | Wrong parameter type, missing parameter, or a business rule rejected the input |
-| `UNAUTHORIZED` | 401 | Missing, invalid or expired token; bad sign-in credentials; expired session |
+| `WRONG_CODE` | 400 | The two-factor code is wrong; it can be tried again (A4) |
+| `CODE_EXPIRED` | 400 | No code helps any more: too old, or wrong too often. Start again (A4) |
+| `INVALID_RESET_LINK` | 400 | The link for a new password was used, is too old or was never valid (A4) |
+| `UNAUTHORIZED` | 401 | Missing, invalid or expired token; the token of a session that has ended; bad sign-in credentials; expired session |
 | `FORBIDDEN` | 403 | Authenticated but not allowed |
 | `NOT_FOUND` | 404 | Unknown path or resource |
 | `METHOD_NOT_ALLOWED` | 405 | Wrong HTTP method |
 | `CONFLICT` | 409 | Duplicate / constraint violation / concurrent modification |
 | `WAITING_FOR_TASKS` | 409 | A task cannot be done because it waits for others. Managers may repeat the request with `overrideDependencies: true` |
+| `EMAIL_NOT_SET_UP` | 409 | This needs an email, and no mail server is set up (A4) |
 | `FILE_TOO_LARGE` | 413 | An uploaded file is larger than 10 MB |
-| `TOO_MANY_REQUESTS` | 429 | Too many failed sign-ins; `Retry-After` header gives seconds to wait |
+| `TOO_MANY_REQUESTS` | 429 | Too many failed sign-ins or too many requests, see [Limits](#limits-implemented--a3); the `Retry-After` header gives the seconds to wait |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | Body not `application/json` (for files: not `multipart/form-data`) |
 | `INTERNAL_ERROR` | 500 | Unexpected error — details only in server logs, found via `requestId` |
 | `SERVICE_UNAVAILABLE` | 503 | A TaskFlow service the request needs is not available. The request did not complete; try again shortly |
@@ -62,7 +72,7 @@ own `X-Request-Id` (8–64 chars of `A–Z a–z 0–9 . _ -`); anything else is
 | 404 | Not found (also used where revealing existence would leak data) |
 | 409 | Conflict (e.g. duplicate email, duplicate project member) |
 | 413 | Uploaded file too large |
-| 429 | Rate limited (failed sign-ins) |
+| 429 | Too many failed sign-ins or requests |
 | 503, 504 | A service is unavailable / did not answer in time |
 | 507 | No room for more files |
 
@@ -77,6 +87,8 @@ The gateway on port 8080 is the only entry point. It holds no secrets and makes 
 | `/api/projects/**` | project-service |
 | `/api/tasks/**`, `/api/dashboard/**`, `/api/team/**`, `/api/analytics/**`, `/api/reports/**` | task-service |
 | `/api/notifications/**` | notification-service; `/api/notifications/live` is a [WebSocket](#live-updates-implemented--a2) |
+| `/api/audit/**`, `/api/system/**` (A3) | notification-service |
+| `/api/docs/**` (A3) | the gateway's page about the API; the descriptions come from the services. `404` when it is switched off |
 | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | the gateway's own health |
 | anything else, including `/internal/**` | `404`, with or without a token; no service is asked |
 
@@ -87,6 +99,27 @@ The gateway on port 8080 is the only entry point. It holds no secrets and makes 
   client are dropped; services get the client address the gateway saw in `X-Forwarded-For`.
 - Cross-origin rules (`CORS_ALLOWED_ORIGINS`, exact origins) are applied here only. A request from another origin gets `403`.
 - Under a routed path, a request without a valid token gets `401` even if the exact path does not exist.
+
+### Limits (implemented — A3)
+
+Whoever sends more than this gets `429` with `Retry-After`. The numbers are per minute, can be changed with the setting in the last
+column, and `0` means no limit. `RATE_LIMITS_ENABLED=false` switches all of them off.
+
+| Counts | Requests | Per minute | Setting |
+|---|---|---|---|
+| per address, in the gateway | `POST /api/auth/login`, `/login/code`, `/login/code/resend` | 30 | `RATE_LIMIT_SIGN_IN` |
+| | `POST /api/auth/password/forgot`, `/password/reset` | 10 | `RATE_LIMIT_PASSWORD_RESET` |
+| | `POST /api/auth/refresh`, `/logout` | 120 | `RATE_LIMIT_SESSION` |
+| | everything under `/api` | 3000 | `RATE_LIMIT_PER_ADDRESS` |
+| per signed-in user, over all services | every `POST`, `PUT`, `PATCH`, `DELETE` | 300 | `RATE_LIMIT_WRITES` |
+| | file uploads | 30 | `RATE_LIMIT_UPLOADS` |
+| | downloads of reports and of the audit log | 20 | `RATE_LIMIT_EXPORTS` |
+| | changing one's own or somebody else's password, turning two-factor sign-in on or off | 10 | `RATE_LIMIT_PASSWORDS` |
+
+On top of this, **failed** sign-ins block an email address after 5 and a network address after 20, for up to 15 minutes; wrong two-factor codes count
+too. A person gets at most 10 codes per hour without using one, and for an address 3 links for a new password can be requested in 15 minutes. The counters are in
+Redis, so several gateways or services count together. Without Redis nothing is blocked by mistake and nothing is unlimited: each
+instance then counts for itself.
 
 ### Pagination
 
@@ -123,13 +156,15 @@ health, not the services'; on the production server Nginx passes on only `/api/`
 
 ---
 
-## Auth (implemented — Phase 3)
+## Auth (implemented — Phase 3, extended in A4)
 
 Tokens:
 
 - **Access token** — HS256 JWT, 15 minutes (`JWT_ACCESS_TOKEN_TTL_SECONDS`). Claims: `iss`, `aud`
-  (`taskflow-api`), `sub` (user ID), `role`, `iat`, `exp`, `jti`. Returned in the response body; the
-  frontend keeps it **in memory only**.
+  (`taskflow-api`), `sub` (user ID), `role`, `sid` (the session, A4), `iat`, `exp`, `jti`. Returned in the response body; the
+  frontend keeps it **in memory only**. When a session ends (sign-out, ended from another device, new password, an administrator),
+  **every service refuses its tokens at once** (A4). The list of ended sessions is in Redis; without Redis such a token works until
+  it expires.
 - **Refresh token** — random 256-bit value, 7 days, sent **only** as the cookie
   `taskflow_refresh` (`HttpOnly; SameSite=Strict; Path=/api/auth; Secure` outside local dev). The server
   stores only its SHA-256 hash. Each use rotates it; presenting an already-rotated token more than
@@ -154,10 +189,16 @@ Request:
   "expiresIn": 900,
   "user": {
     "id": 104, "fullName": "Alex Employee", "email": "employee@example.com", "role": "EMPLOYEE",
-    "jobTitle": "Frontend developer", "active": true,
+    "jobTitle": "Frontend developer", "active": true, "twoFactorEnabled": false,
     "createdAt": "2026-12-01T09:00:00Z", "updatedAt": "2026-12-01T09:00:00Z"
   }
 }
+```
+
+**202** if the account has two-factor sign-in (A4). Nobody is signed in yet, and there is no cookie; a code is on its way by email:
+
+```json
+{ "challenge": "<random value>", "expiresIn": 600, "resendIn": 60, "resendsLeft": 3 }
 ```
 
 - Email is matched case-insensitively.
@@ -165,7 +206,40 @@ Request:
   account — same body, similar timing.
 - 400 `VALIDATION_FAILED` for a malformed email or empty password.
 - **429** after 5 failed attempts for one email, or 20 from one IP, within 15 minutes (`Retry-After`).
-  Limits are per server instance (in memory).
+  Counted in Redis over all instances (A3), see [Limits](#limits-implemented--a3).
+- **409 `EMAIL_NOT_SET_UP`** if a code is needed but no mail server is set up any more. Only after the right password.
+
+### `POST /api/auth/login/code` · public (A4)
+
+```json
+{ "challenge": "<from the 202 answer>", "code": "123456" }
+```
+
+200: the same as a login without a code, with the cookie. A code is valid for 10 minutes and works once.
+
+- **400 `WRONG_CODE`** with `fieldErrors[0].field = "code"`. After 5 wrong codes, or 10 minutes: **400 `CODE_EXPIRED`**; start again with the password.
+- Wrong codes count as failed sign-ins, so **429** is possible, also over several attempts.
+
+### `POST /api/auth/login/code/resend` · public (A4)
+
+`{ "challenge": "…" }` → 200 with the same body as the 202 above. The challenge stays, the earlier code is worthless. **429** in the first 60 seconds
+after the last code. Three times at most; after that **400 `CODE_EXPIRED`**, although the last code still works.
+
+### `POST /api/auth/password/forgot` · public (A4)
+
+`{ "email": "…" }` → **202**, always the same, whether there is an account or not. If an active account has this address, it gets an email with
+a link: `<APP_URL>/reset-password#token=…`. The part after `#` is never sent to a server by the browser.
+
+- 409 `EMAIL_NOT_SET_UP`, for every address, if no mail server is set up: then only an administrator can set a new password.
+- 429 after 3 requests for the same address within 15 minutes, whether it has an account or not.
+
+### `POST /api/auth/password/reset` · public (A4)
+
+`{ "token": "<from the link>", "password": "…" }` → 204. Ends all sessions of the person and makes every other link worthless. Two-factor sign-in
+stays on, and nobody is signed in by this.
+
+- 400 `INVALID_RESET_LINK`: a link works once, for 30 minutes.
+- 400 with `fieldErrors[0].field = "password"` if the password breaks the policy (as for `/me/password`). The link still works afterwards.
 
 ### `POST /api/auth/refresh` · public (cookie)
 
@@ -176,7 +250,7 @@ returns 401 (then retries the call once).
 
 ### `POST /api/auth/logout` · public (cookie)
 
-No body. Revokes the cookie's sign-in session and clears the cookie. Always 204.
+No body. Revokes the cookie's sign-in session and clears the cookie. Always 204. Access tokens of the session are refused from then on (A4).
 
 ### `GET /api/auth/me` · authenticated
 
@@ -206,6 +280,53 @@ of the user is revoked (`PASSWORD_CHANGED`); the caller stays signed in with the
   failed sign-in for rate limiting: **429** after 5 within 15 minutes.
 - 400 with `fieldErrors[0].field = "newPassword"` when the new password breaks the policy (8–64 characters,
   letters mixed with numbers or symbols, at most 72 UTF-8 bytes) or equals the current one.
+
+The person gets an email saying that the password was changed, if emails are set up (A4).
+
+### Two-factor sign-in · authenticated (A4)
+
+| Request | Answer |
+|---|---|
+| `POST /api/auth/me/two-factor/code` | 200 with a challenge, as above; the code comes by email. 409 if it is on already, 409 `EMAIL_NOT_SET_UP` without a mail server |
+| `POST /api/auth/me/two-factor/code/resend` `{ "challenge" }` | 200, with the same rules as when signing in |
+| `PUT /api/auth/me/two-factor` `{ "challenge", "code" }` | 200 with the `user`, now with `twoFactorEnabled: true`. 400 `WRONG_CODE` or `CODE_EXPIRED` |
+| `POST /api/auth/me/two-factor/disable` `{ "password" }` | 200 with the `user`. 400 with `fieldErrors[0].field = "password"` for a wrong password, which counts as a failed sign-in |
+
+It is turned on only with a code that has arrived, so nobody locks themselves out with an address that gets no emails.
+
+### `GET /api/auth/me/sessions` · authenticated (A4)
+
+Where the person is signed in, the session that asks first:
+
+```json
+[{ "id": "8d0c…", "device": "Firefox on Windows", "ipAddress": "203.0.113.7", "signedInAt": "2026-12-31T08:00:00Z",
+   "lastActiveAt": "2026-12-31T09:10:00Z", "current": true }]
+```
+
+`device` is what the browser says about itself, so it is a hint and no proof. `lastActiveAt` is exact to about 15 minutes. `device`, `ipAddress` and
+`signedInAt` are `null` if they are not known, for example for sessions from before A4.
+
+### `DELETE /api/auth/me/sessions/{id}` · `DELETE /api/auth/me/sessions` · authenticated (A4)
+
+Ends one session, or all but the one that asks. 204. 404 if the person has no such session, also if it belongs to somebody else.
+
+### `GET /api/auth/me/sign-ins?page=0&size=20` · authenticated (A4)
+
+Attempts to sign in to one's own account, newest first, `size` ≤ 100. Kept for 180 days (`SIGN_IN_HISTORY_DAYS`).
+
+```json
+{ "id": 91, "occurredAt": "2026-12-31T08:00:00Z", "result": "SIGNED_IN", "ipAddress": "203.0.113.7",
+  "device": "Firefox on Windows", "endedAt": null, "endReason": null, "current": true }
+```
+
+| `result` | |
+|---|---|
+| `SIGNED_IN` | A session began |
+| `WRONG_PASSWORD`, `ACCOUNT_INACTIVE` | No session |
+| `CODE_NOT_ENTERED`, `WRONG_CODE` | The password was right, but not the code. If it was not the person themselves, somebody else knows the password |
+
+`endReason`: `LOGOUT`, `ENDED_BY_USER` (from another device), `PASSWORD_CHANGED`, `ADMIN`, `REUSE_DETECTED`. A session that just expires has none.
+Attempts with an address without an account are not listed anywhere, because they belong to nobody; the audit log counts them.
 
 ---
 
@@ -243,13 +364,20 @@ Partial update — omitted fields are unchanged; `"jobTitle": ""` clears it.
 ```
 
 200 `user`. 400 if an admin tries to change **their own** role or deactivate **themselves**.
-Changing a role or deactivating revokes the user's refresh tokens, so other sessions end at their next
-refresh. **An access token already issued stays valid until it expires (≤ 15 minutes)**; `GET /api/auth/me`
-and refresh reject deactivated users immediately.
+Changing a role or deactivating ends all sessions of the user at once (A4; without Redis, access tokens already issued work until they
+expire, 15 minutes at most).
 
 ### `POST /api/users/{id}/password`
 
-`{ "password": "…" }` → 204. Same password rules as create. Signs the user out of every session.
+`{ "password": "…" }` → 204. Same password rules as create. Signs the user out of every session. Two-factor sign-in stays on.
+
+### `DELETE /api/users/{id}/two-factor` (A4)
+
+For somebody who cannot get codes any more. 200 `user`; the password alone is enough from then on. The person gets an email about it.
+
+### `GET /api/users/{id}/sign-ins?page=0&size=20` (A4)
+
+The sign-in history of one account, as in `GET /api/auth/me/sign-ins`.
 
 ---
 
@@ -739,13 +867,50 @@ time. Within those 45 s only two things can lag: a due time that passes, and a c
 | `teamWorkload.activeTasks` / `overdueTasks` | Unfinished / overdue tasks assigned to that person in the visible projects |
 | `teamWorkload.status` | `OVERLOADED`: ≥ 10 open or ≥ 3 overdue · `HIGH`: ≥ 6 open or ≥ 1 overdue · `BALANCED`: ≥ 2 open · otherwise `LIGHT` |
 
+### `GET /api/dashboard/insights?tz=Asia/Kolkata` · authenticated (A5)
+
+The other widgets of the dashboard: deadlines, trends, workload, risks and effort. Same projects, `tz` and cache as the summary, and the same
+definitions of overdue, at risk and workload, so both answers show the same numbers. Newly **recorded time** does not clear the cache;
+it shows after 45 s at the latest.
+
+```json
+{
+  "generatedAt": "2026-12-18T10:00:00Z", "timeZone": "Asia/Kolkata",
+  "myTasks": { "total": 3, "overdue": 1, "tasks": [
+    { "id": 41, "title": "Build login page", "projectId": 7, "projectName": "Website relaunch",
+      "assigneeUserId": 12, "assigneeName": "Nila Shah", "status": "TODO", "priority": "HIGH",
+      "dueAt": "2026-12-17T18:29:59Z", "overdue": true }, …] },
+  "upcoming": { /* like myTasks */ },
+  "overdue": { /* like myTasks */ },
+  "weeks": [{ "start": "2026-10-26", "end": "2026-11-01", "created": 12, "completed": 9 }, …],
+  "months": [{ "start": "2026-07-01", "end": "2026-07-31", "created": 40, "completed": 38 }, …],
+  "workload": [{ "status": "LIGHT", "people": 4 }, …],
+  "risks": { "total": 2, "projects": [
+    { "id": 7, "name": "Website relaunch", "endDate": "2026-12-01", "endDatePassed": true, "overdueTasks": 3, "blockedTasks": 1,
+      "openTasks": 9, "progress": 0.4 }] },
+  "effort": {
+    "total": { "tasks": 6, "estimatedMinutes": 1200, "trackedSeconds": 79200, "tasksLeftOut": 2 },
+    "projects": [{ "id": 7, "name": "Website relaunch", "tasks": 6, "estimatedMinutes": 1200, "trackedSeconds": 79200 }] }
+}
+```
+
+| Field | Definition |
+|---|---|
+| `myTasks`, `upcoming`, `overdue` | Unfinished tasks by due date. `total` and `overdue` count all of them, `tasks` has the first 5 |
+| `myTasks` | Assigned to the caller and due by the end of today, overdue ones included |
+| `upcoming` | Due from now until the end of the sixth day after today |
+| `weeks`, `months` | The last 8 weeks (from Monday) and 6 months; the running one ends today. Counted like the `trend` of Analytics |
+| `workload` | How many people have which workload; all 4 levels, zeros included. Unlike `teamWorkload` it counts everybody |
+| `risks` | The projects that `atRiskProjects` counts, most overdue tasks first; `projects` has the first 5 |
+| `effort` | Tasks completed in the last 30 days that have both an estimate and recorded time; the other completed ones are `tasksLeftOut`. `projects` has the 5 with the largest estimates |
+
 ---
 
 ## Notifications (implemented — Phase 6, extended in A2) · authenticated, always the caller's own
 
 Served by notification-service. Created when a task changes, **after** the change is saved and in the background, so a new
-notification can appear a moment after the task response. If the service is down the task change still succeeds and that
-notification is lost (due-soon reminders are caught up by the next run). Nobody is notified about their own
+notification can appear a moment after the task response. If the service is down the task change still succeeds, and the notification
+arrives when the service is back (A3; tried again for 3 days). Nobody is notified about their own
 action, deactivated accounts are skipped, and so are users who switched that type off (see preferences).
 
 | Type | When | Who is told |
@@ -791,21 +956,39 @@ The opposite, with the same rules.
 Marks all of the caller's notifications read: `{ "updated": 3 }`.
 
 ### `GET /api/notifications/preferences` (Phase 7)
-All twelve types, in the order above, and whether the caller receives each:
+All twelve types, in the order above, whether the caller receives each, and whether also by email (A3):
 
 ```json
-[{ "type": "TASK_ASSIGNED", "enabled": true, "optional": false },
- { "type": "TASK_COMMENTED", "enabled": false, "optional": true }, …]
+[{ "type": "TASK_ASSIGNED", "enabled": true, "optional": false, "email": true },
+ { "type": "TASK_COMMENTED", "enabled": false, "optional": true, "email": null }, …]
 ```
 
-`TASK_ASSIGNED`, `TASK_UNASSIGNED` and the three `PROJECT_…` types are always on (`optional: false`).
+`TASK_ASSIGNED`, `TASK_UNASSIGNED` and the three `PROJECT_…` types are always on (`optional: false`). `email` is `null` for types that are never
+sent by email, and for all types if this server sends none, see [Emails](#emails-implemented--a3).
 
 ### `PUT /api/notifications/preferences` (Phase 7)
 ```json
-{ "preferences": [{ "type": "TASK_COMMENTED", "enabled": false }] }
+{ "preferences": [{ "type": "TASK_COMMENTED", "enabled": false }, { "type": "TASK_ASSIGNED", "enabled": true, "email": false }] }
 ```
-Applies only the listed types (≤ 20 entries) and returns the full list as above. Switching off a type that is
-not optional → **400**. Stored as rows in `notification_mutes` (V7); no row means "on".
+Applies only the listed types (≤ 20 entries) and returns the full list as above. `email` may be left out; then it stays as it is.
+Switching off a type that is not optional, or giving `email` for a type that is never sent by email → **400**. Stored as rows in
+`notification_mutes` (V7, V18); no row means "on".
+
+### Emails (implemented — A3)
+
+These notifications are also sent by email, if a mail server is set up (`MAIL_HOST`, see [README](../README.md#emails)):
+`TASK_ASSIGNED`, `TASK_DUE_SOON`, `TASK_OVERDUE`, `PROJECT_MEMBER_ADDED`.
+
+- The email leaves within about a minute after the notification. What the person has read in the app by then is not sent any more, and
+  everything still waiting for the same person goes into one email.
+- No email without a notification: whoever switches the notification off gets no email about it either.
+- An email is tried again for up to 24 hours when the mail server cannot be reached or asks to try later, but is **never sent twice**: if it is unknown whether an
+  email got through, it counts as failed.
+- It contains the text of the notification and a link into the web app, nothing that signs anyone in.
+
+**Emails about the account (A4)** cannot be switched off, and are no notifications: codes for two-factor sign-in, the link for a new password, and a
+warning when the password was changed or two-factor sign-in was turned off. They leave at once. Their text and address are never stored; if the mail
+server does not take one, it is tried again after 5, 20 and 60 seconds, and a restart of the service loses it. The person then asks for another.
 
 ### Live updates (implemented — A2)
 
@@ -818,7 +1001,7 @@ files. So the first message, within 10 seconds, must be the access token, and ag
 { "type": "sign-in", "token": "<access token>" }
 ```
 
-The connection ends when the token does. The page may send nothing else.
+The connection ends when the token does, and within 5 seconds after its session has ended (A4). The page may send nothing else.
 
 | Message from the server | When |
 |---|---|
@@ -892,7 +1075,11 @@ ending on `to`. `from` after `to`, a period over **366 days**, or a malformed da
     "total": 20, "done": 8, "open": 12, "overdue": 2, "progress": 0.4,
     "createdInPeriod": 6, "completedInPeriod": 4
   }],
-  "workload": [ /* as dashboard teamWorkload: the 10 busiest people */ ]
+  "workload": [ /* as dashboard teamWorkload: the 10 busiest people */ ],
+  "performance": {
+    "createdBefore": 38, "completedBefore": 30, "averageCompletionDays": 3.2, "onTime": 24, "late": 6, "onTimeRate": 0.8,
+    "effort": { "tasks": 20, "estimatedMinutes": 3000, "trackedSeconds": 198000, "tasksLeftOut": 15 }
+  }
 }
 ```
 
@@ -903,12 +1090,17 @@ ending on `to`. `from` after `to`, a period over **366 days**, or a malformed da
 | `totals.created` / `completed` | Same counts over the whole period |
 | `totals.open` / `overdue`, `statusDistribution`, `priorityDistribution` | Right now, as on the dashboard (priority counts unfinished tasks) |
 | `projects` | Every project in scope, by name. `total`/`done`/`open`/`overdue` right now; `progress` = done ÷ total rounded to 3 decimals, **null** without tasks; `createdInPeriod`/`completedInPeriod` for the period |
+| `performance` (A5) | About the tasks completed in the period. `createdBefore`/`completedBefore`: in the period of the same length just before. `averageCompletionDays`: from creation to completion, **null** without completed tasks |
+| `performance.onTime` / `late` | Completed by the due date or after it. A task without a due date is neither. `onTimeRate` = onTime ÷ (onTime + late), **null** if both are 0 |
+| `performance.effort` | As on the dashboard, for the period |
 
 ---
 
-## Reports (implemented — Phase 7) · ADMIN, PROJECT_MANAGER
+## Reports (implemented — Phase 7, extended in A5) · ADMIN, PROJECT_MANAGER
 
-**403** for `EMPLOYEE` (URL rule, `@PreAuthorize` and a service check). Scope and parameters as Analytics.
+**403** for `EMPLOYEE` (URL rule, `@PreAuthorize` and a service check). Parameters as Analytics, and the same projects, except for
+productivity and time: these are about people, so they only cover the projects the caller **manages** (all for ADMIN). For a project the caller can
+see but not manage they are empty.
 
 ### `GET /api/reports/projects`
 `{ generatedAt, timeZone, from, to, totals, projects }` — the Analytics fields of the same names.
@@ -927,6 +1119,41 @@ Time recorded in the projects the caller **manages** (all for ADMIN): finished e
 Most time first; `tasks` has at most 50 rows. `totalSeconds` is all time ever recorded on the task, which is what the estimate is
 compared with.
 
+### `GET /api/reports/productivity` (A5)
+What people completed in the projects the caller manages. A task counts for the person it is assigned to.
+
+```json
+{ "generatedAt": "…", "timeZone": "Asia/Kolkata", "from": "2026-12-01", "to": "2026-12-30",
+  "totals": { "completed": 12, "completedUnassigned": 1, "onTime": 8, "late": 2, "onTimeRate": 0.8, "averageCompletionDays": 2.5,
+              "trackedSeconds": 90000 },
+  "people": [{ "userId": 12, "fullName": "Nila Shah", "jobTitle": "Designer", "active": true, "completed": 7, "onTime": 5, "late": 1,
+               "onTimeRate": 0.833, "averageCompletionDays": 2.1, "openTasks": 4, "overdueTasks": 1, "trackedSeconds": 54000 }] }
+```
+
+Everybody who is a member, holds a task or recorded time is listed, most completed tasks first; a deactivated account only if it has any of
+these figures. `openTasks` and `overdueTasks` are right now,
+everything else is for the period. The definitions are those of `performance` in Analytics.
+
+### `GET /api/reports/{report}.xlsx` · `GET /api/reports/{report}.pdf` (A5)
+
+The same figures as files. They are calculated by the same code as the screens, not a second time.
+
+| `{report}` | Content |
+|---|---|
+| `projects` | One row per project, with progress and whether it is at risk |
+| `tasks` | Tasks per status and project, and every task open at some point in the period |
+| `productivity` | As above |
+| `workload` | Per person, right now: open and overdue tasks, estimated hours, workload; also tasks due and completed in the period |
+| `time` | Recorded time by project, person and task, against the estimates |
+| `overdue` | Tasks that are overdue now **and were due in the period**; the heading also says how many were due before it |
+
+`Content-Disposition: attachment; filename="taskflow-{report}_{from}_{to}.xlsx"`, `Cache-Control: no-store`. The first sheet, or the top of the
+first page, says what the file is about: period, projects, totals, and when and in which time zone it was made.
+
+- At most **50,000** rows as Excel and **5,000** as PDF. More → **400** asking for a shorter period or a single project.
+- Text is always stored as text in Excel, so nothing in it can run as a formula, and hours, percentages and dates are real numbers and dates.
+- The font in the PDF knows Latin, Greek, Cyrillic and Hebrew letters. Others appear as `?`, and a note in the PDF says so; Excel shows them all.
+
 ### `GET /api/reports/projects.csv`
 ### `GET /api/reports/tasks.csv`
 
@@ -941,6 +1168,77 @@ spreadsheets do not run it as a formula; cells with commas, quotes or line break
   before its start), ordered by project then creation. Columns: Task ID, Project, Title, Status, Priority,
   Assignee, Reporter, Created, Due, Completed, Overdue now. Times are `yyyy-MM-dd HH:mm` in `tz`. More than
   10,000 matching tasks → **400** asking for a shorter period or a single project.
+
+---
+
+## Audit log (implemented — A3) · ADMIN only
+
+Who did what, and when, in all of TaskFlow. Entries are only ever added; there is no endpoint to change or delete one, for nobody.
+
+### `GET /api/audit?from=&to=&projectId=&userId=&action=&subjectType=&subjectId=&page=0&size=50`
+
+Newest first, `size` ≤ 100. All filters are optional. `from` is included, `to` is not (ISO-8601 instants). `projectId` (A5) finds
+everything about a project, its members, tasks and files. `userId` is who did it. `action`
+can be given several times or as a list with commas. `subjectType`: `USER`, `PROJECT` or `TASK`.
+
+```json
+{
+  "id": 812, "occurredAt": "2026-12-31T09:10:00Z", "action": "TASK_STATUS_CHANGED",
+  "actor": { "id": 4, "name": "Emma Employee" },
+  "subjectType": "TASK", "subjectId": 41, "subjectName": "Build login page", "projectId": 7,
+  "affectedUser": null, "oldValue": "TODO", "newValue": "IN_PROGRESS",
+  "requestId": "3f2c9a1e-…"
+}
+```
+
+| About | Actions |
+|---|---|
+| Sign-in | `SIGNED_IN`, `SIGN_IN_FAILED`, `SIGNED_OUT`, `SESSION_REUSED` (an old session key was used again; the session was ended), `SESSION_ENDED` (from another device, A4) |
+| Accounts | `USER_CREATED`, `USER_UPDATED`, `USER_ROLE_CHANGED`, `USER_ACTIVATED`, `USER_DEACTIVATED`, `PASSWORD_CHANGED`, `USER_PASSWORD_RESET`; since A4 `PASSWORD_RESET_REQUESTED`, `PASSWORD_RESET_BY_EMAIL`, `TWO_FACTOR_ENABLED`, `TWO_FACTOR_DISABLED` |
+| Projects | `PROJECT_CREATED`, `PROJECT_UPDATED`, `PROJECT_ARCHIVED`, `PROJECT_RESTORED`, `MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED` |
+| Tasks | `TASK_CREATED`, `TASK_UPDATED`, `TASK_STATUS_CHANGED`, `TASK_PRIORITY_CHANGED`, `TASK_ASSIGNEE_CHANGED`, `TASK_DUE_DATE_CHANGED`, `TASK_ESTIMATE_CHANGED`, `TASK_DEPENDENCY_ADDED`, `…_REMOVED`, `…_OVERRIDDEN`, `TASK_COMMENT_DELETED`, `TASK_DELETED` |
+| Files | `FILE_ADDED`, `FILE_REPLACED`, `FILE_DELETED` |
+
+- `SIGN_IN_FAILED` with `newValue` `WRONG_CODE` means: the password was right (A4). Network addresses are not in the audit log but in the
+  sign-in history of the account.
+- `actor` is `null` for a failed sign-in and for what the system does by itself, such as a recurring task.
+- `subjectName` is the name at that time. For a member, `affectedUser` says whose membership it was.
+- **Never recorded:** passwords, tokens, the text of comments and descriptions, and the address typed at a failed sign-in, because people
+  type passwords there by mistake. If the address belongs to an account, the account is recorded.
+- An entry appears a moment after the change. It is saved together with the change, so it cannot be lost if a service stops in between.
+
+### `GET /api/audit/export.xlsx` · `GET /api/audit/export.pdf` (A5)
+
+Everything the same filters find, as a file, with times in `tz` (default `UTC`). The rules for files are those of the
+[reports](#reports-implemented--phase-7-extended-in-a5--admin-project_manager), limits included. If the names of people cannot be looked up
+at the moment, the file says `User 12` instead.
+
+---
+
+## System status (implemented — A3) · ADMIN only
+
+### `GET /api/system/status`
+
+Asks all four services at that moment. A service that does not answer has `"available": false` and nothing else.
+
+```json
+{
+  "checkedAt": "2026-12-31T09:10:00Z",
+  "services": [{
+    "service": "task-service", "available": true, "startedAt": "2026-12-31T06:00:00Z",
+    "database": { "up": true, "millis": 2 }, "redis": { "up": true, "millis": 1 },
+    "memory": { "usedMb": 143, "maxMb": 256 },
+    "outgoingEvents": { "waiting": 0, "oldestSince": null, "failed": 0 },
+    "jobs": [{ "name": "recurring-tasks", "lastRunAt": "2026-12-31T09:09:30Z", "lastMillis": 12, "lastHandled": 0, "failingSince": null }]
+  }],
+  "email": { "configured": true, "waiting": 0, "sentToday": 12, "failedToday": 0, "accountSentToday": 3, "accountFailedToday": 0 },
+  "liveConnections": 5
+}
+```
+
+`outgoingEvents` is what still has to reach notification-service, `null` for that service itself. `email` counts notifications, of which
+several can share one email; `accountSentToday` and `accountFailedToday` count the emails about accounts (A4). All four cover the last 24 hours. With several instances of a service, one of them
+answers for itself.
 
 ---
 
@@ -966,10 +1264,33 @@ Request — `ids`: required, at most 500, no nulls (`400 VALIDATION_FAILED` othe
 ```
 If auth-service cannot answer, the calling service's request fails as a whole with `503 SERVICE_UNAVAILABLE` and changes nothing.
 
+**Events (A3).** The three endpoints with events need the header `X-Event-Id` (a UUID chosen by the sender). The sender stores an event
+together with the change it is about (`outgoing_events`), repeats it until it gets `204`, and gives up after 3 days. An event with
+an ID that has arrived before has no effect. Contract and client: `common.events.EventKind` / `HttpEventDelivery`.
+
+### `POST /internal/audit/events` · notification-service (A3)
+One entry for the [audit log](#audit-log-implemented--a3--admin-only), with IDs instead of names: `action`, `occurredAt` and `subjectType` are required.
+```json
+{
+  "action": "TASK_STATUS_CHANGED", "occurredAt": "2026-12-31T09:10:00Z", "actorUserId": 4, "subjectType": "TASK", "subjectId": 41,
+  "subjectName": "Build login page", "projectId": 7, "affectedUserId": null, "oldValue": "TODO", "newValue": "IN_PROGRESS"
+}
+```
+`204`.
+
+### `GET /internal/status` · auth-, project- and task-service (A3)
+One entry of `services` in the [system status](#system-status-implemented--a3--admin-only).
+
+### `GET /internal/emails/account` · `POST /internal/emails/account` · notification-service (A4)
+Emails about an account. `GET` says whether emails can be sent: `204`, or `409 EMAIL_NOT_SET_UP`. `POST` takes one, `202`:
+```json
+{ "kind": "SIGN_IN_CODE", "userId": 4, "address": "emma@example.com", "fullName": "Emma Employee", "secret": "123456", "validUntil": "2026-12-31T09:20:00Z" }
+```
+`kind`: `SIGN_IN_CODE`, `TWO_FACTOR_CODE`, `PASSWORD_RESET` (with `secret`), `PASSWORD_CHANGED`, `TWO_FACTOR_OFF` (without). It is not an event
+and not saved anywhere, because of the secret. Contract and client: `notification.api.AccountEmails` / `HttpAccountEmails`.
+
 ### `POST /internal/notifications/task-events` · notification-service
 One task event; creates the notifications listed under [Notifications](#notifications-implemented--phase-6-extended-in-a2--authenticated-always-the-callers-own).
-Contract and client: `notification.api.TaskEventReceiver` / `HttpTaskEventReceiver`. Not idempotent, so the client repeats it only when
-the first attempt never arrived.
 
 Request — `kind` (`ASSIGNED`, `UNASSIGNED`, `STATUS_CHANGED`, `PRIORITY_CHANGED`, `UPDATED`, `COMMENTED`, `MENTIONED`), `taskId`, `taskTitle`, `actorUserId` and
 `reporterUserId` are required (`400` otherwise); the others depend on the kind and may be null:
@@ -983,8 +1304,7 @@ Request — `kind` (`ASSIGNED`, `UNASSIGNED`, `STATUS_CHANGED`, `PRIORITY_CHANGE
 `204`. `503` when auth-service cannot be asked who to notify; then nothing is created.
 
 ### `POST /internal/notifications/membership-events` · notification-service (A2)
-Somebody was added to or removed from a project, or got another project role. Contract and client: `notification.api.ProjectEventReceiver` /
-`HttpProjectEventReceiver`. Not idempotent, like task events.
+Somebody was added to or removed from a project, or got another project role.
 ```json
 { "kind": "ADDED", "projectId": 7, "projectName": "Website", "userId": 4, "actorUserId": 2, "projectRole": "MEMBER" }
 ```
@@ -992,7 +1312,8 @@ Somebody was added to or removed from a project, or got another project role. Co
 
 ### `POST /internal/notifications/project-changes/{projectId}` · notification-service (A2)
 No body. Sends the `project-changed` signal to everybody who can see the project and has the web app open. Sent by project-service and
-task-service after a change is saved, in the background. `204`.
+task-service after a change is saved, in the background. Not repeated if it is lost: pages also load their data again by themselves. Contract
+and client: `notification.api.ProjectEventReceiver` / `HttpProjectEventReceiver`. `204`.
 
 ### `GET /internal/tasks/due?from=…&to=…` · task-service
 Assigned, unfinished tasks in live projects with `from ≤ dueAt < to`, soonest first, for due-soon reminders. Contract and

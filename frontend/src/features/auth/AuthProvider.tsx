@@ -42,7 +42,12 @@ export function AuthProvider({ children, initialState = LOADING }: { children: R
   }, [])
 
   const login = useCallback(
-    async (email: string, password: string) => applySession(await loginRequest({ email, password })),
+    async (email: string, password: string) => {
+      const answer = await loginRequest({ email, password })
+      if ('challenge' in answer) return answer
+      applySession(answer)
+      return null
+    },
     [applySession],
   )
 

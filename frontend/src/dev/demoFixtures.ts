@@ -9,7 +9,7 @@ export const DEMO_PASSWORD = 'Demo@12345'
 const CREATED = '2026-01-05T09:00:00Z'
 
 function demoUser(id: number, fullName: string, email: string, role: User['role'], jobTitle: string | null): User {
-  return { id, fullName, email, role, jobTitle, active: true, createdAt: CREATED, updatedAt: CREATED }
+  return { id, fullName, email, role, jobTitle, active: true, twoFactorEnabled: false, createdAt: CREATED, updatedAt: CREATED }
 }
 
 export const DEMO_USERS: User[] = [

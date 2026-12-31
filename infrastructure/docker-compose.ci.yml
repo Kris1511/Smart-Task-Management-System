@@ -1,6 +1,7 @@
 # Added to docker-compose.yml by scripts/ci-stack.sh, for a database that lives only as long as the test.
 #   - The digest lengths let check-database-isolation.ps1 see long statements completely.
 #   - The first two settings skip waiting for the disk on every save.
+# Emails go to a mailbox beside it, and sooner than usual.
 
 services:
   mysql:
@@ -11,3 +12,15 @@ services:
       - --performance-schema-max-digest-length=16384
       - --performance-schema-digests-size=2000
       - --performance-schema-events-statements-history-long-size=100
+
+  notification-service:
+    environment:
+      MAIL_HOST: mailbox
+      MAIL_PORT: 1025
+      MAIL_SECURITY: none
+      MAIL_FROM: TaskFlow <taskflow@ci.test>
+      TASKFLOW_MAIL_DELAY: 2s
+      TASKFLOW_MAIL_INTERVAL: 2s
+
+  mailbox:
+    profiles: !reset []

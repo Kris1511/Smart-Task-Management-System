@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fetchAnalytics } from '../../api/analytics'
-import { fetchProjectReport } from '../../api/reports'
+import { fetchProductivityReport, fetchProjectReport } from '../../api/reports'
 import type { PeriodQuery } from '../../api/types'
 import { dashboardKey } from '../dashboard/queries'
 
@@ -22,6 +22,15 @@ export function useProjectReport(query: PeriodQuery | null) {
     queryKey: [...dashboardKey, 'reports', 'projects', query],
     queryFn: () => fetchProjectReport(query!),
     enabled: query !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  })
+}
+
+export function useProductivityReport(query: PeriodQuery) {
+  return useQuery({
+    queryKey: [...dashboardKey, 'reports', 'productivity', query],
+    queryFn: () => fetchProductivityReport(query),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   })

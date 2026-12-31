@@ -2,8 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
-import type { Page, User } from '../../api/types'
-import { createUser, listUsers, resetUserPassword, updateUser } from '../../api/users'
+import type { Page, SignInRecord, User } from '../../api/types'
+import { createUser, disableUserTwoFactor, listUsers, listUserSignIns, resetUserPassword, updateUser } from '../../api/users'
 import { renderApp, TEST_USERS, testUser } from '../../test/renderApp'
 // Pre-load the lazily imported page so tests measure the page, not module loading.
 import './UsersPage'
@@ -13,6 +13,8 @@ vi.mock('../../api/users', () => ({
   createUser: vi.fn(),
   updateUser: vi.fn(),
   resetUserPassword: vi.fn(),
+  disableUserTwoFactor: vi.fn(),
+  listUserSignIns: vi.fn(),
 }))
 
 const ADMIN = TEST_USERS.ADMIN
@@ -218,5 +220,56 @@ describe('UsersPage — edit and reset password', () => {
 
     expect(resetUserPassword).toHaveBeenCalledWith(11, 'Fresh-Pass-22')
     expect(await screen.findByRole('status')).toHaveTextContent('The password for Kabir Shah was reset.')
+  })
+})
+
+describe('UsersPage — sign-in', () => {
+  const PROTECTED = { ...MEERA, twoFactorEnabled: true }
+
+  it('turns off two-factor sign-in after a confirmation, only where it is on', async () => {
+    vi.mocked(listUsers).mockResolvedValue(page([ADMIN, PROTECTED, KABIR]))
+    vi.mocked(disableUserTwoFactor).mockResolvedValue(MEERA)
+    await openPage()
+    expect(within(row('Meera Iyer')).getByText('Two-factor')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /two-factor sign-in for kabir/i })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off two-factor sign-in for Meera Iyer' }))
+    const dialog = screen.getByRole('dialog', { name: /turn off two-factor/i })
+    expect(dialog).toHaveTextContent('Meera Iyer can then sign in with the password alone')
+    expect(disableUserTwoFactor).not.toHaveBeenCalled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+
+    expect(await screen.findByText('Two-factor sign-in was turned off for Meera Iyer.')).toBeInTheDocument()
+    expect(disableUserTwoFactor).toHaveBeenCalledWith(10)
+  })
+
+  it('stays open and says why if that fails', async () => {
+    vi.mocked(listUsers).mockResolvedValue(page([PROTECTED]))
+    vi.mocked(disableUserTwoFactor).mockRejectedValue(new ApiError(503, 'SERVICE_UNAVAILABLE', 'Try again shortly.'))
+    await openPage()
+    await userEvent.click(screen.getByRole('button', { name: /turn off two-factor/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again shortly.')
+  })
+
+  it('shows the sign-in history of an account', async () => {
+    const attempt: SignInRecord = {
+      id: 5,
+      occurredAt: '2026-12-30T08:00:00Z',
+      result: 'WRONG_PASSWORD',
+      ipAddress: '203.0.113.7',
+      device: null,
+      endedAt: null,
+      endReason: null,
+      current: false,
+    }
+    vi.mocked(listUserSignIns).mockResolvedValue({ content: [attempt], page: 0, size: 10, totalElements: 1, totalPages: 1 })
+    await openPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign-in history of Kabir Shah' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Sign-in history' })
+    expect(await within(dialog).findByText('Wrong password')).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('Unknown device · 203.0.113.7')
+    expect(listUserSignIns).toHaveBeenCalledWith(11, 0, 10)
   })
 })

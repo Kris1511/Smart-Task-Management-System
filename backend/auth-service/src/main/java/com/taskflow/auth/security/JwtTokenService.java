@@ -19,7 +19,7 @@ import com.taskflow.common.security.SecurityProperties;
 
 /**
  * Issues short-lived HS256 access tokens. Claims: {@code iss}, {@code aud}, {@code sub} (user ID),
- * {@code role}, {@code iat}, {@code exp}, {@code jti}. No personal data beyond the ID and role.
+ * {@code role}, {@code sid} (session ID), {@code iat}, {@code exp}, {@code jti}. No personal data beyond the ID and role.
  */
 @Service
 public class JwtTokenService {
@@ -37,7 +37,8 @@ public class JwtTokenService {
 		this.clock = clock;
 	}
 
-	public IssuedToken issue(long userId, Role role) {
+	/** @param sessionId the session the token ends with */
+	public IssuedToken issue(long userId, Role role, String sessionId) {
 		Instant now = Instant.now(clock);
 		Instant expiresAt = now.plus(ttl);
 		JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -45,6 +46,7 @@ public class JwtTokenService {
 				.audience(List.of(settings.audience()))
 				.subject(Long.toString(userId))
 				.claim(JwtClaims.ROLE, role.name())
+				.claim(JwtClaims.SESSION, sessionId)
 				.issuedAt(now)
 				.expiresAt(expiresAt)
 				.id(UUID.randomUUID().toString())

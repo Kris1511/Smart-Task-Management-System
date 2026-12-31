@@ -61,7 +61,7 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		mvc.perform(as(pm, post("/api/tasks/" + taskId + "/comments"), "{\"body\":\"Please add a test.\"}"))
 				.andExpect(status().isCreated());
 
-		assertThat(notificationService.awaitEvents(taskId, 3)).containsExactly(
+		assertThat(notificationService.awaitTaskEvents(taskId, 3)).containsExactly(
 				new TaskNotificationEvent(Kind.ASSIGNED, taskId, "Write report", pm.getId(), employee.getId(), null,
 						pm.getId(), null, null, List.of()),
 				new TaskNotificationEvent(Kind.STATUS_CHANGED, taskId, "Write report", employee.getId(), employee.getId(),
@@ -77,7 +77,7 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		update(taskId, colleague, "LOW");
 		update(taskId, null, "LOW");
 
-		List<TaskNotificationEvent> events = notificationService.awaitEvents(taskId, 5);
+		List<TaskNotificationEvent> events = notificationService.awaitTaskEvents(taskId, 5);
 		// A new assignee is told about the assignment only, not also about the other edits in the same save.
 		assertThat(events).extracting(TaskNotificationEvent::kind)
 				.startsWith(Kind.ASSIGNED).endsWith(Kind.PRIORITY_CHANGED, Kind.UNASSIGNED);
@@ -105,7 +105,7 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		outer.executeWithoutResult(tx -> {
 			publisher.publishEvent(event(taskId, "committed last"));
 			separate.executeWithoutResult(inner -> publisher.publishEvent(event(taskId, "marker 1")));
-			assertThat(notificationService.awaitEvents(taskId, 1)).extracting(TaskNotificationEvent::newValue)
+			assertThat(notificationService.awaitTaskEvents(taskId, 1)).extracting(TaskNotificationEvent::newValue)
 					.containsExactly("marker 1");
 		});
 		outer.executeWithoutResult(tx -> {
@@ -114,14 +114,14 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		});
 		outer.executeWithoutResult(tx -> publisher.publishEvent(event(taskId, "marker 2")));
 
-		assertThat(notificationService.awaitEvents(taskId, 3)).extracting(TaskNotificationEvent::newValue)
+		assertThat(notificationService.awaitTaskEvents(taskId, 3)).extracting(TaskNotificationEvent::newValue)
 				.containsExactly("marker 1", "committed last", "marker 2");
 	}
 
 	@Test
 	void taskChangesSucceedWhileTheNotificationServiceIsDown() throws Exception {
 		long taskId = createTask(pm, projectId, "Keep going", assignee(employee));
-		notificationService.awaitEvents(taskId, 1);
+		notificationService.awaitTaskEvents(taskId, 1);
 		long other = createTask(pm, projectId, "Other", "");
 		try {
 			notificationService.setReachable(false);
@@ -133,10 +133,12 @@ class TaskEventIntegrationTest extends TaskTestSupport {
 		finally {
 			notificationService.setReachable(true);
 		}
-		// Later events get through again; the lost one is not sent late.
+		// What happened in the meantime arrives late, but it arrives, and once.
+		assertThat(notificationService.awaitTaskEvents(taskId, 2)).extracting(TaskNotificationEvent::kind)
+				.containsExactly(Kind.ASSIGNED, Kind.STATUS_CHANGED);
 		mvc.perform(as(pm, post("/api/tasks/" + other + "/comments"), "{\"body\":\"Back\"}")).andExpect(status().isCreated());
-		notificationService.awaitEvents(other, 1);
-		assertThat(notificationService.eventsOf(taskId)).extracting(TaskNotificationEvent::kind).containsExactly(Kind.ASSIGNED);
+		notificationService.awaitTaskEvents(other, 1);
+		assertThat(notificationService.taskEventsOf(taskId)).hasSize(2);
 	}
 
 	private static TaskNotificationEvent event(long taskId, String text) {

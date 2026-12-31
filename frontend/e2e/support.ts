@@ -7,7 +7,7 @@ export interface Account {
   password: string
 }
 
-function fromEnvironment(name: string): string {
+export function fromEnvironment(name: string): string {
   const value = process.env[name]
   if (!value) throw new Error(`${name} is not set. Run infrastructure/scripts/run-e2e.ps1.`)
   return value

@@ -1,0 +1,24 @@
+# Redis, for every TaskFlow process: short-lived copies of figures (task-service, project-service), locks for background
+# jobs, and the counters of the request limits. Redis is optional at run time: without it figures come from MySQL, jobs run
+# without a lock, and each process counts requests for itself.
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}   # empty = none
+      connect-timeout: 500ms         # the most a request can lose when Redis does not answer
+      timeout: 500ms
+      repositories:
+        enabled: false
+
+management:
+  health:
+    redis:
+      enabled: false                 # a missing Redis must not take a working process out of rotation
+
+logging:
+  level:
+    io.lettuce.core.protocol: ERROR       # reports every attempt to reconnect; RedisAccess logs the loss and the return, once
+    io.netty.bootstrap.Bootstrap: ERROR   # on Windows it warns about unknown TCP options for every connection to Redis

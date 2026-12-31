@@ -9,7 +9,7 @@ import { routes } from '../routes/routes'
 const CREATED = '2026-01-05T09:00:00Z'
 
 export function testUser(id: number, fullName: string, email: string, role: Role, overrides: Partial<User> = {}): User {
-  return { id, fullName, email, role, jobTitle: null, active: true, createdAt: CREATED, updatedAt: CREATED, ...overrides }
+  return { id, fullName, email, role, jobTitle: null, active: true, twoFactorEnabled: false, createdAt: CREATED, updatedAt: CREATED, ...overrides }
 }
 
 export const TEST_USERS: Record<Role, User> = {

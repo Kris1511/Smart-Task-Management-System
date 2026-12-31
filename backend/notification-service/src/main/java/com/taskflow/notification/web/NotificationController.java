@@ -22,9 +22,12 @@ import com.taskflow.notification.dto.NotificationDtos.UpdatePreferencesRequest;
 import com.taskflow.notification.service.NotificationPreferenceService;
 import com.taskflow.notification.service.NotificationService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /** /api/notifications — FR-08. Always the caller's own notifications. */
+@Tag(name = "Notifications", description = "Always your own. The web app also gets them live, over the WebSocket /api/notifications/live.")
 @RestController
 @RequestMapping("/api/notifications")
 public class NotificationController {
@@ -37,6 +40,7 @@ public class NotificationController {
 		this.preferences = preferences;
 	}
 
+	@Operation(summary = "Your notifications, newest first")
 	@GetMapping
 	public PageResponse<NotificationResponse> list(
 			@RequestParam(defaultValue = "false") boolean unread,
@@ -46,32 +50,38 @@ public class NotificationController {
 		return notifications.list(unread, page, size, actor);
 	}
 
+	@Operation(summary = "How many of them are unread")
 	@GetMapping("/unread-count")
 	public UnreadCount unreadCount(CurrentUser actor) {
 		return notifications.unreadCount(actor);
 	}
 
+	@Operation(summary = "Mark one as read")
 	@PatchMapping("/{id}/read")
 	public NotificationResponse markRead(@PathVariable long id, CurrentUser actor) {
 		return notifications.markRead(id, actor);
 	}
 
+	@Operation(summary = "Mark one as unread")
 	@PatchMapping("/{id}/unread")
 	public NotificationResponse markUnread(@PathVariable long id, CurrentUser actor) {
 		return notifications.markUnread(id, actor);
 	}
 
+	@Operation(summary = "Mark all as read")
 	@PostMapping("/read-all")
 	public MarkAllReadResult markAllRead(CurrentUser actor) {
 		return notifications.markAllRead(actor);
 	}
 
 	/** Which notification types the caller receives. */
+	@Operation(summary = "Which kinds you receive, in the app and by email")
 	@GetMapping("/preferences")
 	public List<Preference> preferences(CurrentUser actor) {
 		return preferences.preferences(actor);
 	}
 
+	@Operation(summary = "Choose which kinds you receive", description = "Kinds that are not listed stay as they are.")
 	@PutMapping("/preferences")
 	public List<Preference> updatePreferences(@Valid @RequestBody UpdatePreferencesRequest request, CurrentUser actor) {
 		return preferences.update(request.preferences(), actor);

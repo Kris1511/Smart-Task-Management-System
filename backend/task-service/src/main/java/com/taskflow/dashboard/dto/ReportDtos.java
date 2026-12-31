@@ -38,6 +38,26 @@ public final class ReportDtos {
 			Integer estimatedMinutes, long totalSeconds) {
 	}
 
+	/** What people finished in the projects the caller manages; {@code people}: most completed tasks first. */
+	public record ProductivityReport(Instant generatedAt, String timeZone, LocalDate from, LocalDate to,
+			ProductivityTotals totals, List<PersonProductivity> people) {
+	}
+
+	/** @param completedUnassigned completed tasks without an assignee; they count here but for nobody in the list */
+	public record ProductivityTotals(long completed, long completedUnassigned, long onTime, long late, Double onTimeRate,
+			Double averageCompletionDays, long trackedSeconds) {
+	}
+
+	/**
+	 * A task counts for the person it is assigned to.
+	 *
+	 * @param onTime        completed by its due date; a completed task without one is neither {@code onTime} nor {@code late}
+	 * @param openTasks     right now, like {@code overdueTasks}
+	 */
+	public record PersonProductivity(long userId, String fullName, String jobTitle, boolean active, long completed, long onTime,
+			long late, Double onTimeRate, Double averageCompletionDays, long openTasks, long overdueTasks, long trackedSeconds) {
+	}
+
 	/** A CSV download. */
 	public record CsvFile(String filename, byte[] content) {
 	}

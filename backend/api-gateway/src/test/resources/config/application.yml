@@ -1,0 +1,6 @@
+# Test-only overrides (classpath:/config/ beats classpath:/ for the main application.yml).
+spring:
+  data:
+    redis:
+      host: 127.0.0.1              # closed port: the tests must not use the Redis of a developer's TaskFlow
+      port: 1

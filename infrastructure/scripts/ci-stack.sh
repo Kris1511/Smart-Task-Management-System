@@ -45,11 +45,15 @@ case "${1:-}" in
     E2E_ADMIN_EMAIL=$(value BOOTSTRAP_ADMIN_EMAIL)
     E2E_ADMIN_PASSWORD=$(value BOOTSTRAP_ADMIN_PASSWORD)
     export E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD
+    export E2E_MAILBOX_URL="http://localhost:${MAILBOX_WEB_PORT:-8025}"
     playwright() { (cd frontend && node node_modules/@playwright/test/cli.js test "$1"); }
 
     playwright workflow.spec.ts # first: it counts on an empty system
     playwright task-features.spec.ts
     playwright collaboration.spec.ts
+    playwright reports.spec.ts
+    playwright account-security.spec.ts
+    playwright operations.spec.ts
     # shellcheck disable=SC2016 # the password is filled in inside the container
     hits=$(compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli info stats' | tr -d '\r' | sed -n 's/^keyspace_hits://p')
     [ "${hits:-0}" -gt 0 ] || fail "nothing was ever answered from the cache"
@@ -60,13 +64,16 @@ case "${1:-}" in
 
     pwsh -NoProfile -File infrastructure/scripts/check-database-isolation.ps1 -EnvFile "$env_file" -Container "$(compose ps -q mysql)" -Strict
 
-    logs=$(compose logs --no-color)
+    # The services log JSON, which writes / as \/.
+    logs=$(compose logs --no-color | sed 's|\\/|/|g')
+    grep -q '^task-service-1 .*"service"' <<< "$logs" || fail "task-service does not write its logs as JSON"
     errors=$(grep -E '\bERROR\b' <<< "$logs" | grep -v '^mysql-1 ' || true)
     [ -z "$errors" ] || { head -20 <<< "$errors"; fail "errors in the logs"; }
     while IFS='=' read -r name secret; do
       case "$name" in *PASSWORD | *SECRET) if grep -qF -- "$secret" <<< "$logs"; then fail "$name appears in the logs"; fi ;; esac
     done < "$env_file"
-    echo "ok    no errors, passwords or keys in the logs"
+    if grep -qF 'token=' <<< "$logs"; then fail "a link for a new password appears in the logs"; fi
+    echo "ok    no errors, passwords, keys or links for a new password in the logs"
     ;;
   logs)
     compose ps -a

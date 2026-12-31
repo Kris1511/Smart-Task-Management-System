@@ -10,9 +10,13 @@ import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.auth.api.UserSummary;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.error.Exceptions.BadRequestException;
 import com.taskflow.common.error.Exceptions.ConflictException;
@@ -43,16 +47,21 @@ public class ProjectMemberService {
 	private final TaskAssignments tasks;
 	private final ProjectCache cache;
 	private final ApplicationEventPublisher publisher;
+	private final AuditTrail audit;
+	private final TransactionTemplate transactions;
 	private final Clock clock;
 
 	public ProjectMemberService(ProjectMemberRepository members, ProjectAccess access, UserDirectory directory,
-			TaskAssignments tasks, ProjectCache cache, ApplicationEventPublisher publisher, Clock clock) {
+			TaskAssignments tasks, ProjectCache cache, ApplicationEventPublisher publisher, AuditTrail audit,
+			TransactionTemplate transactions, Clock clock) {
 		this.members = members;
 		this.access = access;
 		this.directory = directory;
 		this.tasks = tasks;
 		this.cache = cache;
 		this.publisher = publisher;
+		this.audit = audit;
+		this.transactions = transactions;
 		this.clock = clock;
 	}
 
@@ -78,6 +87,7 @@ public class ProjectMemberService {
 		ProjectMember member = members.saveAndFlush(new ProjectMember(projectId, user.id(), role, now()));
 		cache.projectChanged(projectId);
 		publish(Kind.ADDED, project, user.id(), actor, role);
+		record(AuditAction.MEMBER_ADDED, project, user.id(), actor, null, role);
 		return toResponse(member, user);
 	}
 
@@ -90,12 +100,13 @@ public class ProjectMemberService {
 		}
 		UserSummary user = directory.findById(userId).orElse(null);
 		checkAssignable(role, user);
-		boolean changed = member.getProjectRole() != role;
+		ProjectRole before = member.getProjectRole();
 		member.setProjectRole(role);
 		members.saveAndFlush(member);
 		cache.projectChanged(projectId);
-		if (changed) {
+		if (before != role) {
 			publish(Kind.ROLE_CHANGED, project, userId, actor, role);
+			record(AuditAction.MEMBER_ROLE_CHANGED, project, userId, actor, before, role);
 		}
 		return toResponse(member, user);
 	}
@@ -103,7 +114,7 @@ public class ProjectMemberService {
 	/**
 	 * Removes the member and unassigns their unfinished tasks. The task service goes first: if it cannot be reached, the
 	 * request fails with 503 and the member stays; if the removal itself fails after that, repeating the request
-	 * completes it. Deliberately not one transaction, so no database connection waits for the task service.
+	 * completes it. The transaction starts only then, so no database connection waits for the task service.
 	 */
 	public void remove(long projectId, long userId, CurrentUser actor) {
 		Project project = access.manage(projectId, actor, false).project();
@@ -112,12 +123,21 @@ public class ProjectMemberService {
 			throw new BadRequestException("The project owner cannot be removed.");
 		}
 		tasks.unassignOpenTasks(projectId, userId, actor.id());
-		members.delete(member);
-		cache.projectChanged(projectId);
-		publish(Kind.REMOVED, project, userId, actor, null);
+		transactions.executeWithoutResult(status -> {
+			members.delete(member);
+			cache.projectChanged(projectId);
+			publish(Kind.REMOVED, project, userId, actor, null);
+			record(AuditAction.MEMBER_REMOVED, project, userId, actor, member.getProjectRole(), null);
+		});
 	}
 
-	/** {@link MembershipEventSender} passes it on once the change is committed. */
+	private void record(AuditAction action, Project project, long userId, CurrentUser actor, ProjectRole before,
+			ProjectRole after) {
+		audit.record(action, actor.id(), Subject.member(project.getId(), project.getName(), userId),
+				before == null ? null : before.name(), after == null ? null : after.name());
+	}
+
+	/** Stored with the change and sent once it is committed, see {@link com.taskflow.common.events.OutgoingEvents}. */
 	private void publish(Kind kind, Project project, long userId, CurrentUser actor, ProjectRole role) {
 		publisher.publishEvent(new ProjectMembershipEvent(kind, project.getId(), project.getName(), userId, actor.id(),
 				role == null ? null : role.name()));

@@ -3,12 +3,12 @@ package com.taskflow.notification.service;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.auth.api.UserSummary;
-import com.taskflow.notification.api.ProjectEventReceiver;
 import com.taskflow.notification.entity.Notification;
 import com.taskflow.notification.entity.NotificationType;
 import com.taskflow.notification.live.LiveUpdates;
@@ -17,7 +17,7 @@ import com.taskflow.project.api.ProjectMembershipEvent;
 
 /** Events about projects: changes of memberships become notifications, all others only a signal. */
 @Service
-public class ProjectNotificationService implements ProjectEventReceiver {
+public class ProjectNotificationService {
 
 	private final NotificationCreator creator;
 	private final LiveUpdates live;
@@ -29,8 +29,7 @@ public class ProjectNotificationService implements ProjectEventReceiver {
 		this.users = users;
 	}
 
-	@Override
-	public void membershipChanged(ProjectMembershipEvent event) {
+	public void membershipChanged(UUID eventId, ProjectMembershipEvent event) {
 		if (event.userId() == event.actorUserId()) {
 			return;
 		}
@@ -47,10 +46,9 @@ public class ProjectNotificationService implements ProjectEventReceiver {
 			case ROLE_CHANGED -> new Content(NotificationType.PROJECT_ROLE_CHANGED, "Project role changed",
 					who + " made you a " + role(event.projectRole()) + " of " + project + ".", Notification.REFERENCE_PROJECT, event.projectId());
 		};
-		creator.create(Map.of(content, List.of(event.userId())), people);
+		creator.createForEvent(eventId, Map.of(content, List.of(event.userId())), people);
 	}
 
-	@Override
 	public void projectChanged(long projectId) {
 		live.projectChanged(projectId);
 	}

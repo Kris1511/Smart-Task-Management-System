@@ -18,7 +18,9 @@ import jakarta.persistence.Table;
 public class RefreshToken {
 
 	public enum RevokedReason {
-		ROTATED, LOGOUT, REUSE_DETECTED, ADMIN, PASSWORD_CHANGED
+		ROTATED, LOGOUT, REUSE_DETECTED, ADMIN, PASSWORD_CHANGED,
+		/** Its owner ended the session from another device. */
+		ENDED_BY_USER
 	}
 
 	@Id

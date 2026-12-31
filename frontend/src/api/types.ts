@@ -20,6 +20,8 @@ export interface User {
   role: Role
   jobTitle: string | null
   active: boolean
+  /** Signing in also needs a code sent by email. */
+  twoFactorEnabled: boolean
   createdAt: string
   updatedAt: string
 }
@@ -68,6 +70,45 @@ export interface LoginResponse {
   /** Seconds until the access token expires. */
   expiresIn: number
   user: User
+}
+
+/** The password was right; a code was sent by email and has to be shown together with `challenge`. */
+export interface TwoFactorChallenge {
+  challenge: string
+  /** Seconds the code is valid. */
+  expiresIn: number
+  /** Seconds until another code can be sent. */
+  resendIn: number
+  resendsLeft: number
+}
+
+/** A place where the person is signed in. What is unknown is null. */
+export interface AccountSession {
+  id: string
+  /** Such as "Firefox on Windows", as the browser reports it. */
+  device: string | null
+  ipAddress: string | null
+  signedInAt: string | null
+  lastActiveAt: string
+  /** The session of this browser. */
+  current: boolean
+}
+
+/** CODE_NOT_ENTERED: the password was right, but no code was entered (yet). */
+export type SignInResult = 'SIGNED_IN' | 'WRONG_PASSWORD' | 'ACCOUNT_INACTIVE' | 'CODE_NOT_ENTERED' | 'WRONG_CODE'
+
+export type SessionEndReason = 'LOGOUT' | 'REUSE_DETECTED' | 'ADMIN' | 'PASSWORD_CHANGED' | 'ENDED_BY_USER'
+
+/** An attempt to sign in, and how its session ended, if somebody ended it. */
+export interface SignInRecord {
+  id: number
+  occurredAt: string
+  result: SignInResult
+  ipAddress: string | null
+  device: string | null
+  endedAt: string | null
+  endReason: SessionEndReason | null
+  current: boolean
 }
 
 /** Standard error body returned by every backend service (SRS §8). */
@@ -547,6 +588,79 @@ export interface DashboardSummary {
 }
 
 // ---------------------------------------------------------------------------
+// Dashboard — GET /api/dashboard/insights
+// ---------------------------------------------------------------------------
+
+/** An unfinished task with a due date. */
+export interface DueTask {
+  id: number
+  title: string
+  projectId: number
+  projectName: string
+  assigneeUserId: number | null
+  assigneeName: string | null
+  status: TaskStatus
+  priority: TaskPriority
+  dueAt: string
+  overdue: boolean
+}
+
+/** How many there are, how many of them are overdue, and the first few by due date. */
+export interface DueTasks {
+  total: number
+  overdue: number
+  tasks: DueTask[]
+}
+
+/** At risk because of `overdueTasks`, `endDatePassed` or both. */
+export interface ProjectRisk {
+  id: number
+  name: string
+  endDate: string | null
+  endDatePassed: boolean
+  overdueTasks: number
+  blockedTasks: number
+  openTasks: number
+  /** Share of done tasks, 0–1. */
+  progress: number | null
+}
+
+/** Estimated against recorded time, for completed tasks that have both. */
+export interface Effort {
+  tasks: number
+  estimatedMinutes: number
+  trackedSeconds: number
+  /** Completed tasks without an estimate or without recorded time. */
+  tasksLeftOut: number
+}
+
+export interface ProjectEffort {
+  id: number
+  name: string
+  tasks: number
+  estimatedMinutes: number
+  trackedSeconds: number
+}
+
+export interface DashboardInsights {
+  generatedAt: string
+  timeZone: string
+  /** The caller's own tasks due by the end of today, overdue ones included. */
+  myTasks: DueTasks
+  /** Due from now until the end of the sixth day after today. */
+  upcoming: DueTasks
+  overdue: DueTasks
+  /** The last 8 weeks from Monday and the last 6 months, the running ones included. */
+  weeks: TrendPoint[]
+  months: TrendPoint[]
+  workload: { status: WorkloadStatus; people: number }[]
+  /** `projects` are the first few. */
+  risks: { total: number; projects: ProjectRisk[] }
+  /** For the tasks completed in the last 30 days; `projects` are the first few. */
+  effort: { total: Effort; projects: ProjectEffort[] }
+}
+
+// ---------------------------------------------------------------------------
 // Notifications — /api/notifications (always the caller's own)
 // ---------------------------------------------------------------------------
 
@@ -583,6 +697,144 @@ export interface NotificationPreference {
   enabled: boolean
   /** False for types that are always delivered (assignments and project membership). */
   optional: boolean
+  /** Whether it also comes by email; null if there is no email for this type, or if the server sends none. */
+  email: boolean | null
+}
+
+export interface NotificationPreferenceChange {
+  type: NotificationType
+  enabled: boolean
+  /** Left out: stays as it is. */
+  email?: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Audit log and system status — GET /api/audit, GET /api/system/status (ADMIN)
+// ---------------------------------------------------------------------------
+
+export type AuditAction =
+  | 'SIGNED_IN'
+  | 'SIGN_IN_FAILED'
+  | 'SIGNED_OUT'
+  | 'SESSION_REUSED'
+  | 'SESSION_ENDED'
+  | 'PASSWORD_CHANGED'
+  | 'PASSWORD_RESET_REQUESTED'
+  | 'PASSWORD_RESET_BY_EMAIL'
+  | 'TWO_FACTOR_ENABLED'
+  | 'TWO_FACTOR_DISABLED'
+  | 'USER_CREATED'
+  | 'USER_UPDATED'
+  | 'USER_ROLE_CHANGED'
+  | 'USER_ACTIVATED'
+  | 'USER_DEACTIVATED'
+  | 'USER_PASSWORD_RESET'
+  | 'PROJECT_CREATED'
+  | 'PROJECT_UPDATED'
+  | 'PROJECT_ARCHIVED'
+  | 'PROJECT_RESTORED'
+  | 'MEMBER_ADDED'
+  | 'MEMBER_ROLE_CHANGED'
+  | 'MEMBER_REMOVED'
+  | 'TASK_CREATED'
+  | 'TASK_UPDATED'
+  | 'TASK_STATUS_CHANGED'
+  | 'TASK_PRIORITY_CHANGED'
+  | 'TASK_ASSIGNEE_CHANGED'
+  | 'TASK_DUE_DATE_CHANGED'
+  | 'TASK_ESTIMATE_CHANGED'
+  | 'TASK_DEPENDENCY_ADDED'
+  | 'TASK_DEPENDENCY_REMOVED'
+  | 'TASK_DEPENDENCY_OVERRIDDEN'
+  | 'TASK_COMMENT_DELETED'
+  | 'TASK_DELETED'
+  | 'FILE_ADDED'
+  | 'FILE_REPLACED'
+  | 'FILE_DELETED'
+
+export type AuditSubjectType = 'USER' | 'PROJECT' | 'TASK'
+
+export interface AuditPerson {
+  id: number
+  /** Null if the account cannot be looked up. */
+  name: string | null
+}
+
+export interface AuditEntry {
+  id: number
+  occurredAt: string
+  action: AuditAction
+  /** Null if unknown (a failed sign-in) or if the system did it. */
+  actor: AuditPerson | null
+  subjectType: AuditSubjectType
+  /** Null for a failed sign-in with an address that belongs to no account. */
+  subjectId: number | null
+  /** The name at that time. */
+  subjectName: string | null
+  projectId: number | null
+  /** For changes of project members: whose membership. */
+  affectedUser: AuditPerson | null
+  oldValue: string | null
+  newValue: string | null
+  requestId: string | null
+}
+
+export interface AuditFilter {
+  /** Instants; `to` itself is not included. */
+  from?: string
+  to?: string
+  projectId?: number
+  userId?: number
+  actions?: AuditAction[]
+  subjectType?: AuditSubjectType
+}
+
+export interface AuditQuery extends AuditFilter {
+  page: number
+  size: number
+}
+
+export interface ServiceCheck {
+  up: boolean
+  /** How long the answer took; null without one. */
+  millis: number | null
+}
+
+export interface JobStatus {
+  name: string
+  lastRunAt: string
+  lastMillis: number
+  lastHandled: number
+  /** Null if the last run was successful. */
+  failingSince: string | null
+}
+
+/** If `available` is false, the service did not answer and everything else is null. */
+export interface ServiceStatus {
+  service: string
+  available: boolean
+  startedAt: string | null
+  database: ServiceCheck | null
+  redis: ServiceCheck | null
+  memory: { usedMb: number; maxMb: number } | null
+  /** Null if the service sends no events or its database does not answer. */
+  outgoingEvents: { waiting: number; oldestSince: string | null; failed: number } | null
+  jobs: JobStatus[] | null
+}
+
+export interface SystemStatus {
+  checkedAt: string
+  services: ServiceStatus[]
+  email: {
+    configured: boolean
+    waiting: number
+    sentToday: number
+    failedToday: number
+    /** Codes, links and warnings about accounts. */
+    accountSentToday: number
+    accountFailedToday: number
+  }
+  liveConnections: number
 }
 
 // ---------------------------------------------------------------------------
@@ -685,6 +937,21 @@ export interface AnalyticsSummary {
   priorityDistribution: PriorityCount[]
   projects: ProjectReportRow[]
   workload: WorkloadRow[]
+  performance: Performance
+}
+
+/** How the work of the period went. */
+export interface Performance {
+  /** In the period of the same length just before. */
+  createdBefore: number
+  completedBefore: number
+  /** From creation to completion; null if nothing was completed in the period. */
+  averageCompletionDays: number | null
+  /** Completed by the due date or after it; tasks without a due date are neither. */
+  onTime: number
+  late: number
+  onTimeRate: number | null
+  effort: Effort
 }
 
 export interface ProjectReport {
@@ -696,4 +963,41 @@ export interface ProjectReport {
   projects: ProjectReportRow[]
 }
 
-export type ReportDownload = 'projects' | 'tasks'
+/** What people completed in the projects the caller manages, most completed tasks first. */
+export interface ProductivityReport {
+  generatedAt: string
+  timeZone: string
+  from: string
+  to: string
+  totals: {
+    completed: number
+    /** Completed tasks without an assignee: counted here, but for nobody in the list. */
+    completedUnassigned: number
+    onTime: number
+    late: number
+    onTimeRate: number | null
+    averageCompletionDays: number | null
+    trackedSeconds: number
+  }
+  people: PersonProductivity[]
+}
+
+export interface PersonProductivity {
+  userId: number
+  fullName: string
+  jobTitle: string | null
+  active: boolean
+  completed: number
+  onTime: number
+  late: number
+  onTimeRate: number | null
+  averageCompletionDays: number | null
+  /** Right now, like `overdueTasks`. */
+  openTasks: number
+  overdueTasks: number
+  trackedSeconds: number
+}
+
+export type ReportDownload = 'projects' | 'tasks' | 'productivity' | 'workload' | 'time' | 'overdue'
+/** CSV exists for `projects` and `tasks` only. */
+export type ReportFormat = 'xlsx' | 'pdf' | 'csv'

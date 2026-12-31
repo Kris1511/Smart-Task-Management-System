@@ -41,13 +41,11 @@ import com.taskflow.task.dto.TaskDtos.ProjectSummary;
 import com.taskflow.task.dto.TaskDtos.TaskResponse;
 import com.taskflow.task.dto.TaskDtos.UpdateTaskRequest;
 import com.taskflow.task.entity.Task;
-import com.taskflow.task.entity.TaskEvent;
 import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 import com.taskflow.task.repository.TaskDependencyRepository;
 import com.taskflow.task.repository.TaskDependencyRepository.OpenPredecessors;
-import com.taskflow.task.repository.TaskEventRepository;
 import com.taskflow.task.repository.TaskRepository;
 
 /**
@@ -70,7 +68,7 @@ public class TaskService {
 	private static final Sort DEFAULT_SORT = Sort.by(Sort.Order.asc("dueAt"), Sort.Order.desc("priorityRank"));
 
 	private final TaskRepository tasks;
-	private final TaskEventRepository events;
+	private final TaskHistory history;
 	private final TaskDependencyRepository dependencies;
 	private final TaskLocks locks;
 	private final ProjectDirectory projects;
@@ -79,11 +77,11 @@ public class TaskService {
 	private final ProjectCache cache;
 	private final Clock clock;
 
-	TaskService(TaskRepository tasks, TaskEventRepository events, TaskDependencyRepository dependencies, TaskLocks locks,
+	TaskService(TaskRepository tasks, TaskHistory history, TaskDependencyRepository dependencies, TaskLocks locks,
 			ProjectDirectory projects, UserDirectory users, ApplicationEventPublisher publisher, ProjectCache cache,
 			Clock clock) {
 		this.tasks = tasks;
-		this.events = events;
+		this.history = history;
 		this.dependencies = dependencies;
 		this.locks = locks;
 		this.projects = projects;
@@ -337,7 +335,7 @@ public class TaskService {
 		}
 	}
 
-	/** Published inside the transaction; {@link TaskEventSender} passes it on only after it commits. */
+	/** Stored with the change and sent once it is committed, see {@link com.taskflow.common.events.OutgoingEvents}. */
 	void notify(Kind kind, Task task, CurrentUser actor, Long previousAssignee, String oldValue, String newValue,
 			List<String> changes) {
 		publisher.publishEvent(new TaskNotificationEvent(kind, task.getId(), task.getTitle(), actor.id(),
@@ -352,7 +350,7 @@ public class TaskService {
 
 	void record(Task task, CurrentUser actor, TaskEventType type, String oldValue, String newValue,
 			Instant at) {
-		events.save(new TaskEvent(task.getId(), actor.id(), type, oldValue, newValue, at));
+		history.record(task, actor.id(), type, oldValue, newValue, at);
 	}
 
 	private TaskResponse toResponse(Loaded loaded, CurrentUser actor) {

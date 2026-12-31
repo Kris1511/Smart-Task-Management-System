@@ -75,7 +75,7 @@ if (-not $WithoutOldData -and $source -match '^[A-Za-z0-9_]+$' -and $tables -con
 	}
 }
 
-# Redis is only a cache, so a missing one is no reason not to start.
+# TaskFlow also works without Redis, so a missing one is no reason not to start.
 $redisHost = if ($envValues["REDIS_HOST"]) { $envValues["REDIS_HOST"] } else { "localhost" }
 $redisPort = if ($envValues["REDIS_PORT"]) { [int]$envValues["REDIS_PORT"] } else { 6379 }
 $probe = New-Object Net.Sockets.TcpClient

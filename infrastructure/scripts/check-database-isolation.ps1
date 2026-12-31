@@ -90,7 +90,8 @@ END_SQL
 	Test-That "is refused when it reads any of the $($foreign.Count) other tables" $unexpected
 
 	# MySQL records each different statement once, with the database the connection uses.
-	$foreignNames = @($others.Database) + @("taskflow_db") + @($others.Tables) + @($others.NewTables)
+	# (A table name that several services use, such as outgoing_events, says nothing; reading another database needs its name.)
+	$foreignNames = @($others.Database) + @("taskflow_db") + @(@($others.Tables) + @($others.NewTables) | Where-Object { $tables -notcontains $_ })
 	$pattern = "``(" + ($foreignNames -join "|") + ")``"
 	$recorded = Invoke-MySql $mysql "SELECT COUNT(*) FROM performance_schema.events_statements_summary_by_digest WHERE schema_name = '$db';"
 	if ([int]$recorded -eq 0) {

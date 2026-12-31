@@ -104,6 +104,8 @@ describe('automatic session refresh', () => {
 
     expect(response.data).toBe('ok')
     expect(calls.map((c) => c.url)).toEqual(['/projects', '/auth/refresh', '/projects'])
+    // The server refuses every request with an expired token, also the one for a new token.
+    expect(calls[1].auth).toBeFalsy()
     expect(calls[2].auth).toBe('Bearer fresh-token')
     expect(tokenStore.get()).toBe('fresh-token')
     expect(handlers.onRefreshed).toHaveBeenCalledOnce()
@@ -173,12 +175,20 @@ describe('automatic session refresh', () => {
     expect(handlers.onExpired).toHaveBeenCalledOnce()
   })
 
-  it.each(['/auth/login', '/auth/logout'])('never refreshes for %s', async (url) => {
+  it.each([
+    '/auth/login',
+    '/auth/login/code',
+    '/auth/login/code/resend',
+    '/auth/logout',
+    '/auth/password/forgot',
+    '/auth/password/reset',
+  ])('sends no token to %s and never refreshes for it', async (url) => {
     useServer(() => unauthorized)
 
     await expect(apiClient.post(url)).rejects.toMatchObject({ status: 401 })
 
     expect(calls.map((c) => c.url)).toEqual([url])
+    expect(calls[0].auth).toBeFalsy()
     expect(handlers.onExpired).not.toHaveBeenCalled()
   })
 

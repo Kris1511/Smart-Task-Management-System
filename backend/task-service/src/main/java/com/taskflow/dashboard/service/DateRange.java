@@ -30,6 +30,12 @@ public record DateRange(LocalDate from, LocalDate to, ZoneId zone, Instant start
 				end.plusDays(1).atStartOfDay(zone).toInstant());
 	}
 
+	/** The period of the same number of days that ends the day before this one. */
+	public DateRange before() {
+		LocalDate begin = from.minusDays(days());
+		return new DateRange(begin, from.minusDays(1), zone, begin.atStartOfDay(zone).toInstant(), start);
+	}
+
 	public long days() {
 		return days(from, to);
 	}

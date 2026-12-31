@@ -7,6 +7,7 @@ import com.taskflow.common.security.Role;
 import com.taskflow.project.entity.ProjectRole;
 import com.taskflow.project.entity.ProjectStatus;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -19,11 +20,11 @@ public final class ProjectDtos {
 
 	/** {@code status} defaults to ACTIVE. Dates are calendar dates (no time zone). */
 	public record CreateProjectRequest(
-			@NotBlank @Size(max = 120) String name,
-			@Size(max = 2000) String description,
-			ProjectStatus status,
-			LocalDate startDate,
-			LocalDate endDate) {
+			@Schema(example = "Company website") @NotBlank @Size(max = 120) String name,
+			@Schema(example = "New design and new texts") @Size(max = 2000) String description,
+			@Schema(example = "ACTIVE") ProjectStatus status,
+			@Schema(example = "2027-01-04") LocalDate startDate,
+			@Schema(example = "2027-06-30") LocalDate endDate) {
 	}
 
 	/**
@@ -31,12 +32,12 @@ public final class ProjectDtos {
 	 * read. If the project has changed since, the answer is 409. Without it nothing is compared.
 	 */
 	public record UpdateProjectRequest(
-			@NotBlank @Size(max = 120) String name,
-			@Size(max = 2000) String description,
-			@NotNull ProjectStatus status,
-			LocalDate startDate,
-			LocalDate endDate,
-			Long version) {
+			@Schema(example = "Company website") @NotBlank @Size(max = 120) String name,
+			@Schema(example = "New design and new texts") @Size(max = 2000) String description,
+			@Schema(example = "ON_HOLD") @NotNull ProjectStatus status,
+			@Schema(example = "2027-01-04") LocalDate startDate,
+			@Schema(example = "2027-07-31") LocalDate endDate,
+			@Schema(example = "3") Long version) {
 	}
 
 	public record PersonRef(long id, String fullName) {
@@ -65,10 +66,12 @@ public final class ProjectDtos {
 	}
 
 	/** {@code projectRole} defaults to MEMBER; OWNER cannot be assigned. */
-	public record AddMemberRequest(@NotNull Long userId, ProjectRole projectRole) {
+	public record AddMemberRequest(
+			@Schema(example = "12") @NotNull Long userId,
+			@Schema(example = "MEMBER") ProjectRole projectRole) {
 	}
 
-	public record UpdateMemberRequest(@NotNull ProjectRole projectRole) {
+	public record UpdateMemberRequest(@Schema(example = "MANAGER") @NotNull ProjectRole projectRole) {
 	}
 
 	public record MemberResponse(

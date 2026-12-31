@@ -1,6 +1,5 @@
 package com.taskflow.task.service;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,14 +15,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.taskflow.common.internal.IdBatches;
+import com.taskflow.task.api.CompletedEffort;
 import com.taskflow.task.api.ProjectTaskCounts;
 import com.taskflow.task.api.ProjectTimestamp;
+import com.taskflow.task.api.TaskCompletion;
 import com.taskflow.task.api.TaskEffort;
 import com.taskflow.task.api.TaskRecord;
 import com.taskflow.task.api.TaskStatistics;
 import com.taskflow.task.api.TaskStatisticsSnapshot;
 import com.taskflow.task.api.TaskStatisticsSnapshot.AssigneeLoad;
 import com.taskflow.task.api.TimeSpent;
+import com.taskflow.task.entity.Task;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 import com.taskflow.task.repository.TaskCommentRepository;
@@ -34,8 +37,6 @@ import com.taskflow.task.repository.TaskTimeEntryRepository;
 @Service
 @Transactional(readOnly = true)
 public class TaskStatisticsService implements TaskStatistics {
-
-	private static final double SECONDS_PER_DAY = 86_400d;
 
 	private final TaskRepository tasks;
 	private final TaskEventRepository events;
@@ -77,7 +78,7 @@ public class TaskStatisticsService implements TaskStatistics {
 		List<TaskRepository.Completion> completed = tasks.findCompletedSince(projectIds, completedSince);
 		Double averageDays = completed.isEmpty() ? null
 				: completed.stream()
-						.mapToDouble(c -> Duration.between(c.getCreatedAt(), c.getCompletedAt()).toSeconds() / SECONDS_PER_DAY)
+						.mapToDouble(c -> TaskCompletion.days(c.getCreatedAt(), c.getCompletedAt()))
 						.average().orElseThrow();
 
 		return new TaskStatisticsSnapshot(byStatus, openByPriority, overdue, projectsWithOverdue, averageDays,
@@ -99,9 +100,7 @@ public class TaskStatisticsService implements TaskStatistics {
 
 	@Override
 	public Map<Long, Long> completedByAssignee(Collection<Long> projectIds, Instant since) {
-		return projectIds.isEmpty() ? Map.of()
-				: tasks.countCompletedByAssignee(projectIds, since).stream().collect(Collectors.toMap(
-						TaskRepository.AssigneeCount::getUserId, TaskRepository.AssigneeCount::getTasks));
+		return projectIds.isEmpty() ? Map.of() : byAssignee(tasks.countCompletedByAssignee(projectIds, since));
 	}
 
 	private static long orZero(Long sum) {
@@ -145,15 +144,68 @@ public class TaskStatisticsService implements TaskStatistics {
 	}
 
 	@Override
-	public List<TaskRecord> tasksOpenDuring(Collection<Long> projectIds, Instant from, Instant to, int limit) {
+	public List<TaskRecord> tasksOpenDuring(Collection<Long> projectIds, Instant from, Instant to, TaskRecord after,
+			int limit) {
 		if (projectIds.isEmpty()) {
 			return List.of();
 		}
-		return tasks.findOpenDuring(projectIds, from, to, PageRequest.of(0, limit)).stream()
-				.map(t -> new TaskRecord(t.getId(), t.getProjectId(), t.getTitle(), t.getStatus().name(),
-						t.getPriority().name(), t.getAssigneeUserId(), t.getReporterUserId(), t.getCreatedAt(),
-						t.getDueAt(), t.getCompletedAt()))
-				.toList();
+		return tasks.findOpenDuring(projectIds, from, to, after == null ? 0 : after.projectId(), after == null ? 0 : after.id(),
+				PageRequest.of(0, limit)).stream().map(TaskStatisticsService::toRecord).toList();
+	}
+
+	private static TaskRecord toRecord(Task t) {
+		return new TaskRecord(t.getId(), t.getProjectId(), t.getTitle(), t.getStatus().name(), t.getPriority().name(),
+				t.getAssigneeUserId(), t.getReporterUserId(), t.getCreatedAt(), t.getDueAt(), t.getCompletedAt());
+	}
+
+	@Override
+	public long countOpenDuring(Collection<Long> projectIds, Instant from, Instant to) {
+		return projectIds.isEmpty() ? 0 : tasks.countOpenDuring(projectIds, from, to);
+	}
+
+	@Override
+	public List<TaskRecord> tasksDue(Collection<Long> projectIds, Long assigneeUserId, Instant from, Instant to,
+			TaskRecord after, int limit) {
+		return projectIds.isEmpty() ? List.of()
+				: tasks.findDue(projectIds, assigneeUserId, after == null ? from : after.dueAt(), after == null ? 0 : after.id(),
+						to, PageRequest.of(0, limit)).stream().map(TaskStatisticsService::toRecord).toList();
+	}
+
+	@Override
+	public long countDue(Collection<Long> projectIds, Long assigneeUserId, Instant from, Instant to) {
+		return projectIds.isEmpty() ? 0 : tasks.countDue(projectIds, assigneeUserId, from, to);
+	}
+
+	@Override
+	public Map<Long, Long> dueByAssignee(Collection<Long> projectIds, Instant from, Instant to) {
+		return projectIds.isEmpty() ? Map.of() : byAssignee(tasks.countDueByAssignee(projectIds, from, to));
+	}
+
+	private static Map<Long, Long> byAssignee(List<TaskRepository.AssigneeCount> counts) {
+		return counts.stream().collect(Collectors.toMap(TaskRepository.AssigneeCount::getUserId,
+				TaskRepository.AssigneeCount::getTasks));
+	}
+
+	@Override
+	public Map<Long, Map<String, Long>> statusByProject(Collection<Long> projectIds) {
+		Map<Long, Map<String, Long>> result = new HashMap<>();
+		if (!projectIds.isEmpty()) {
+			tasks.countByProjectAndStatus(projectIds).forEach(c -> result
+					.computeIfAbsent(c.getProjectId(), id -> new HashMap<>()).put(c.getStatus().name(), c.getTasks()));
+		}
+		return result;
+	}
+
+	@Override
+	public List<TaskCompletion> completions(Collection<Long> projectIds, Instant from, Instant to) {
+		return projectIds.isEmpty() ? List.of() : tasks.findCompletions(projectIds, from, to);
+	}
+
+	@Override
+	public List<CompletedEffort> completedEffort(Collection<Long> projectIds, Instant from, Instant to) {
+		return projectIds.isEmpty() ? List.of()
+				: timeEntries.findCompletedEffort(projectIds, from, to).stream()
+						.map(e -> new CompletedEffort(e.getProjectId(), e.getEstimatedMinutes(), orZero(e.getSeconds()))).toList();
 	}
 
 	@Override
@@ -166,7 +218,7 @@ public class TaskStatisticsService implements TaskStatistics {
 	@Override
 	public Map<Long, TaskEffort> effort(Collection<Long> taskIds) {
 		return taskIds.isEmpty() ? Map.of()
-				: timeEntries.findEffort(taskIds).stream().collect(Collectors.toMap(TaskTimeEntryRepository.TaskEffort::getTaskId,
+				: IdBatches.of(taskIds).stream().flatMap(ids -> timeEntries.findEffort(ids).stream()).collect(Collectors.toMap(TaskTimeEntryRepository.TaskEffort::getTaskId,
 						e -> new TaskEffort(e.getTaskId(), e.getTitle(), e.getEstimatedMinutes(),
 								e.getSeconds() == null ? 0 : e.getSeconds())));
 	}

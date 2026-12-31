@@ -10,5 +10,5 @@ services:
 
   redis:
     ports: !reset []
-    networks: !override [data]
+    networks: !override [data, limits]
     mem_limit: 128m

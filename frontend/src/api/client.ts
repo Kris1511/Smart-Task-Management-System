@@ -24,9 +24,27 @@ export const apiClient = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+/**
+ * Requests that work without an access token. It is not even sent along, because the server refuses every request with an
+ * expired one. Their 401 means "wrong password" or "session over", never "token expired, refresh and retry".
+ */
+const WITHOUT_TOKEN = [
+  '/auth/login',
+  '/auth/login/code',
+  '/auth/login/code/resend',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/password/forgot',
+  '/auth/password/reset',
+]
+
+function worksWithoutToken(path = ''): boolean {
+  return WITHOUT_TOKEN.some((p) => path.endsWith(p))
+}
+
 apiClient.interceptors.request.use((config) => {
   const token = tokenStore.get()
-  if (token) {
+  if (token && !worksWithoutToken(config.url)) {
     config.headers.set('Authorization', `Bearer ${token}`)
   }
   return config
@@ -54,9 +72,6 @@ let sessionHandlers: SessionHandlers | null = null
 export function setSessionHandlers(handlers: SessionHandlers | null) {
   sessionHandlers = handlers
 }
-
-/** Endpoints whose 401 means "bad credentials/session", never "token expired, refresh and retry". */
-const NO_REFRESH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout']
 
 let refreshInFlight: Promise<LoginResponse> | null = null
 
@@ -109,9 +124,8 @@ apiClient.interceptors.response.use(
     await readBlobErrorBody(error)
     const apiError = toApiError(error)
     const config = error instanceof AxiosError ? (error.config as RetriableConfig | undefined) : undefined
-    const path = config?.url ?? ''
 
-    if (apiError.status !== 401 || !config || NO_REFRESH_PATHS.some((p) => path.endsWith(p))) {
+    if (apiError.status !== 401 || !config || worksWithoutToken(config.url)) {
       throw apiError
     }
     if (config._retried) {

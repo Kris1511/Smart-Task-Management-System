@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
+import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage'
 import { LoginPage } from '../features/auth/LoginPage'
-import { CalendarPage } from '../features/calendar/CalendarPage'
+import { ResetPasswordPage } from '../features/auth/ResetPasswordPage'
 import { HelpPage } from '../features/help/HelpPage'
 import { ProfilePage } from '../features/profile/ProfilePage'
 import { SettingsPage } from '../features/settings/SettingsPage'
@@ -28,10 +29,14 @@ const NotificationsPage = lazyPage(
   'Loading notifications…',
 )
 const AnalyticsPage = lazyPage(() => import('../features/analytics/AnalyticsPage').then((m) => m.AnalyticsPage), 'Loading analytics…')
+const CalendarPage = lazyPage(() => import('../features/calendar/CalendarPage').then((m) => m.CalendarPage), 'Loading the calendar…')
 const TeamPage = lazyPage(() => import('../features/team/TeamPage').then((m) => m.TeamPage), 'Loading team members…')
 const WorkloadPage = lazyPage(() => import('../features/team/WorkloadPage').then((m) => m.WorkloadPage), 'Loading the workload…')
 const ReportsPage = lazyPage(() => import('../features/reports/ReportsPage').then((m) => m.ReportsPage), 'Loading reports…')
+const SecurityPage = lazyPage(() => import('../features/profile/SecurityPage').then((m) => m.SecurityPage), 'Loading security…')
 const UsersPage = lazyPage(() => import('../features/admin/UsersPage').then((m) => m.UsersPage), 'Loading users…')
+const AuditPage = lazyPage(() => import('../features/admin/AuditPage').then((m) => m.AuditPage), 'Loading the audit log…')
+const SystemPage = lazyPage(() => import('../features/admin/SystemPage').then((m) => m.SystemPage), 'Loading the system status…')
 
 const pages: RouteObject[] = [
   { index: true, element: <Navigate to="/dashboard" replace /> },
@@ -54,12 +59,17 @@ const pages: RouteObject[] = [
   },
   { path: 'notifications', element: <NotificationsPage /> },
   { path: 'profile', element: <ProfilePage /> },
+  { path: 'profile/security', element: <SecurityPage /> },
   { path: 'settings', element: <SettingsPage /> },
   { path: 'help', element: <HelpPage /> },
   {
     path: 'admin',
     element: <RequireRole roles={['ADMIN']} />,
-    children: [{ path: 'users', element: <UsersPage /> }],
+    children: [
+      { path: 'users', element: <UsersPage /> },
+      { path: 'audit', element: <AuditPage /> },
+      { path: 'system', element: <SystemPage /> },
+    ],
   },
   { path: '*', element: <NotFoundPage /> },
 ]
@@ -70,6 +80,8 @@ export const routes: RouteObject[] = [
     errorElement: <RouteErrorPage standalone />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      { path: '/forgot-password', element: <ForgotPasswordPage /> },
+      { path: '/reset-password', element: <ResetPasswordPage /> },
       {
         element: <RequireAuth />,
         children: [

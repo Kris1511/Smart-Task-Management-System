@@ -32,11 +32,12 @@ public class AuthSecurityConfig {
 		return PasswordEncoderFactories.createDelegatingPasswordEncoder();
 	}
 
-	/** Login, refresh and logout work without an access token; user administration is admin-only. */
+	/** What people need who are not signed in works without an access token; user administration is admin-only. */
 	@Bean
 	SecurityRules authSecurityRules() {
 		return rules -> rules
-				.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/code", "/api/auth/login/code/resend",
+						"/api/auth/refresh", "/api/auth/logout", "/api/auth/password/forgot", "/api/auth/password/reset").permitAll()
 				.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name());
 	}
 }

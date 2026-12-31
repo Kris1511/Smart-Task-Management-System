@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,10 +19,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.taskflow.common.events.EventKind;
+import com.taskflow.common.events.HttpEventDelivery;
 import com.taskflow.common.internal.InternalTokenService;
 import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
-import com.taskflow.notification.api.HttpTaskEventReceiver;
 import com.taskflow.project.api.ProjectDirectory;
 import com.taskflow.task.api.TaskNotificationEvent;
 import com.taskflow.task.api.TaskNotificationEvent.Kind;
@@ -85,9 +87,10 @@ public abstract class IntegrationTestSupport {
 		return as(user, request).contentType(MediaType.APPLICATION_JSON).content(body);
 	}
 
-	/** Posts a body to the internal endpoint as the task service. */
+	/** Posts a body to the internal endpoint as the task service, with a new event ID. */
 	protected ResultActions sendAsService(String body) throws Exception {
-		return mvc.perform(post(HttpTaskEventReceiver.TASK_EVENTS_PATH)
+		return mvc.perform(post(EventKind.Paths.TASK)
+				.header(HttpEventDelivery.EVENT_ID_HEADER, UUID.randomUUID())
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceTokens.token())
 				.contentType(MediaType.APPLICATION_JSON).content(body));
 	}

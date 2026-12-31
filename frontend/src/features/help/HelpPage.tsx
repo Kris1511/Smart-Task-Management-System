@@ -107,11 +107,15 @@ const TOPICS: Topic[] = [
       },
       {
         q: 'What is the difference between Analytics and Reports?',
-        a: 'Analytics shows trends for everyone: tasks created and completed over a period, status, priority, project progress and workload. Reports, for Administrators and Project Managers, adds the recorded time and downloadable project and task summaries.',
+        a: 'Analytics shows trends for everyone: tasks created and completed over a period, how much was on time, status, priority, project progress and workload. Reports, for Administrators and Project Managers, adds what each person completed, the recorded time and files to download.',
+      },
+      {
+        q: 'What do “on time” and “at risk” mean?',
+        a: 'A task is on time if it was completed by its due date; tasks without a due date do not count either way. An active project is at risk if it has overdue tasks or its end date has passed.',
       },
       {
         q: 'How do I open a report download?',
-        a: 'Reports download as CSV files that open in Excel, Google Sheets or LibreOffice. Text that a spreadsheet could run as a formula (starting with =, +, - or @) is saved with a leading apostrophe so it stays plain text.',
+        a: 'Choose Excel to sort, filter and calculate (it also opens in Google Sheets and LibreOffice), or PDF to read, print and send. A PDF holds up to 5,000 rows and an Excel file up to 50,000. The two CSV files are for other programs; text in them that a spreadsheet could run as a formula gets a leading apostrophe, so it stays plain text.',
       },
     ],
   },
@@ -129,7 +133,25 @@ const TOPICS: Topic[] = [
       },
       {
         q: 'I forgot my password.',
-        a: 'Contact your administrator to reset it.',
+        a: 'Choose “Forgot your password?” on the sign-in page. You get an email with a link that works once, for 30 minutes. If your organization has not set up emails, your administrator can set a new password for you.',
+      },
+      {
+        q: 'How do I protect my account better?',
+        a: (
+          <>
+            Under <Link to="/profile/security" className={link}>Security</Link>, turn on two-factor sign-in. Signing in then also needs a code
+            sent to your email. If you cannot get your emails any more, your administrator can turn it off.
+          </>
+        ),
+      },
+      {
+        q: 'Somebody else may have used my account. What can I do?',
+        a: (
+          <>
+            <Link to="/profile" className={link}>Change your password</Link>: that signs out every other device at once. Under{' '}
+            <Link to="/profile/security" className={link}>Security</Link> you see where you are signed in and every attempt to sign in.
+          </>
+        ),
       },
       {
         q: 'Can I turn off notifications?',
@@ -137,6 +159,16 @@ const TOPICS: Topic[] = [
           <>
             Yes, in <Link to="/settings" className={link}>Settings</Link> you can switch off changes to tasks, comments, mentions and
             reminders about due dates. You always hear of tasks assigned to you or taken off you, and of your place in projects.
+          </>
+        ),
+      },
+      {
+        q: 'When do I get an email?',
+        a: (
+          <>
+            If your organization has set up emails: when you get a task or join a project, before a task is due and when it is overdue. An
+            email that you no longer need, because you have read the notification, is not sent. You can switch off each kind in{' '}
+            <Link to="/settings" className={link}>Settings</Link>.
           </>
         ),
       },

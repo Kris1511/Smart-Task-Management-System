@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -21,12 +22,13 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import com.taskflow.common.security.CurrentUser;
+import com.taskflow.common.security.RevokedSessions;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The open WebSocket connections and whose they are. A connection gets nothing before it has shown a valid access
- * token, and it ends when that token does unless it shows a new one.
+ * token. It ends when that token does unless it shows a new one, and soon after the person's session has ended.
  *
  * <p>One background thread does all the sending, so nobody else waits for a slow connection and messages keep their
  * order. Kept in memory: with several instances of this service, each one only reaches its own connections, and the
@@ -46,6 +48,7 @@ public class LiveConnections implements DisposableBean {
 
 	private final Map<String, Connection> connections = new ConcurrentHashMap<>();
 	private final LiveProperties settings;
+	private final RevokedSessions revokedSessions;
 	private final JsonMapper json;
 	private final Clock clock;
 	private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1, new CustomizableThreadFactory("live-"));
@@ -55,6 +58,7 @@ public class LiveConnections implements DisposableBean {
 		private final WebSocketSession session;
 		private volatile CurrentUser user;    // null until signed in
 		private volatile Instant validUntil;  // the time to sign in, afterwards the end of the token
+		private volatile String userSession;  // null if the token names none
 
 		private Connection(WebSocketSession session, Instant validUntil) {
 			this.session = session;
@@ -62,8 +66,9 @@ public class LiveConnections implements DisposableBean {
 		}
 	}
 
-	public LiveConnections(LiveProperties settings, JsonMapper json, Clock clock) {
+	public LiveConnections(LiveProperties settings, RevokedSessions revokedSessions, JsonMapper json, Clock clock) {
 		this.settings = settings;
+		this.revokedSessions = revokedSessions;
 		this.json = json;
 		this.clock = clock;
 		worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
@@ -87,7 +92,7 @@ public class LiveConnections implements DisposableBean {
 	 *
 	 * @return why it was refused, or null
 	 */
-	synchronized CloseStatus signIn(WebSocketSession session, CurrentUser user, Instant tokenExpiry) {
+	synchronized CloseStatus signIn(WebSocketSession session, CurrentUser user, String userSession, Instant tokenExpiry) {
 		Connection connection = connections.get(session.getId());
 		if (connection == null) {
 			return CloseStatus.NORMAL; // closed in the meantime
@@ -99,6 +104,7 @@ public class LiveConnections implements DisposableBean {
 			return TOO_MANY;
 		}
 		connection.user = user;
+		connection.userSession = userSession;
 		connection.validUntil = tokenExpiry;
 		return null;
 	}
@@ -109,6 +115,11 @@ public class LiveConnections implements DisposableBean {
 
 	public boolean isConnected(long userId) {
 		return connections.values().stream().anyMatch(c -> isUser(c, userId));
+	}
+
+	/** How many connections belong to somebody who is signed in. */
+	public int count() {
+		return (int) connections.values().stream().filter(c -> c.user != null).count();
 	}
 
 	public boolean isAnyoneConnected() {
@@ -177,7 +188,10 @@ public class LiveConnections implements DisposableBean {
 
 	private void closeExpired() {
 		Instant now = Instant.now(clock);
-		connections.values().stream().filter(c -> !c.validUntil.isAfter(now)).toList()
+		Set<String> ended = revokedSessions.among(connections.values().stream().map(c -> c.userSession).filter(Objects::nonNull)
+				.collect(Collectors.toSet()));
+		connections.values().stream()
+				.filter(c -> !c.validUntil.isAfter(now) || (c.userSession != null && ended.contains(c.userSession))).toList()
 				.forEach(c -> close(c.session, SIGN_IN_REQUIRED));
 	}
 

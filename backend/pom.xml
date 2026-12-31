@@ -36,6 +36,11 @@
 		<!-- "spring-boot:run" / "spring-boot:test-run" from this folder start only the modules that switch this
 		     back to false (the runnable services), not this parent or the shared library. -->
 		<spring-boot.run.skip>true</spring-boot.run.skip>
+		<!-- Describes the API (OpenAPI). 3.3 is the line for Spring Boot 4.2. -->
+		<springdoc.version>3.3.1</springdoc.version>
+		<!-- Reports as Excel and PDF files. OpenPDF 2.0 is its line for Java 17; 3 and 4 need a newer Java. -->
+		<fastexcel.version>0.20.4</fastexcel.version>
+		<openpdf.version>2.0.7</openpdf.version>
 	</properties>
 
 	<dependencyManagement>
@@ -49,6 +54,37 @@
 				<groupId>com.taskflow</groupId>
 				<artifactId>taskflow-test-support</artifactId>
 				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springdoc</groupId>
+				<artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+				<version>${springdoc.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springdoc</groupId>
+				<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+				<version>${springdoc.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.dhatim</groupId>
+				<artifactId>fastexcel</artifactId>
+				<version>${fastexcel.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.dhatim</groupId>
+				<artifactId>fastexcel-reader</artifactId>
+				<version>${fastexcel.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.github.librepdf</groupId>
+				<artifactId>openpdf</artifactId>
+				<version>${openpdf.version}</version>
+			</dependency>
+			<!-- The Liberation fonts, for PDF files with names that are not only Latin letters. -->
+			<dependency>
+				<groupId>com.github.librepdf</groupId>
+				<artifactId>openpdf-fonts-extra</artifactId>
+				<version>${openpdf.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

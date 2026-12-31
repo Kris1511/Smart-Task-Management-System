@@ -6,7 +6,7 @@ spring:
   application:
     name: notification-service
   config:
-    import: classpath:taskflow-defaults.yml
+    import: classpath:taskflow-defaults.yml, classpath:taskflow-redis-defaults.yml
 
 server:
   port: ${NOTIFICATION_SERVICE_PORT:8084}
@@ -22,3 +22,11 @@ taskflow:
       enabled: true
       initial-delay: 1m
       interval: 15m
+  mail:                              # optional: without a host there are no emails
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    security: ${MAIL_SECURITY:starttls}   # starttls, tls, or none for a test mailbox
+    from: ${MAIL_FROM:}
+    app-url: ${APP_URL:}             # where people open the web app, for the links

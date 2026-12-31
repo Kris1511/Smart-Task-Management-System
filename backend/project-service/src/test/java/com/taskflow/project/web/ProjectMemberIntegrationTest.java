@@ -56,9 +56,9 @@ class ProjectMemberIntegrationTest extends IntegrationTestSupport {
 		TestUser pm = createUser(Role.PROJECT_MANAGER);
 		TestUser second = createUser(Role.PROJECT_MANAGER);
 		long id = createProject(pm, "News");
-		int before = notificationService.changesOf(id);
+		int before = projectSignals.changesOf(id);
 		addMember(pm, id, second, "MEMBER");
-		notificationService.awaitChange(id, before);
+		projectSignals.awaitChange(id, before);
 		mvc.perform(as(pm, patch("/api/projects/" + id + "/members/" + second.getId()), "{\"projectRole\":\"MANAGER\"}"))
 				.andExpect(status().isOk());
 		// The same role again, and a refused change, are no news.

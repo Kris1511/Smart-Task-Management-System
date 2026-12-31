@@ -11,6 +11,6 @@ class AuthServiceApplicationTests extends ServiceBaselineTests {
 
 	@Test
 	void flywayMigrationsAreApplied() {
-		assertThat(appliedMigrations()).containsExactly("1", "2", "6");
+		assertThat(appliedMigrations()).containsExactly("1", "2", "6", "15", "19");
 	}
 }

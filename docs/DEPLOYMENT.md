@@ -16,7 +16,8 @@ On the server:
 Internet ── HTTPS ── Nginx ─┬─ /      ── web app         (container, 127.0.0.1:5173)
                             └─ /api/  ── API gateway     (container, 127.0.0.1:8080)
                                             └── four services ── MySQL, Redis   (Docker networks without a way out)
-                                                 uploaded files: Docker volumes taskflow_task_files, taskflow_project_files
+                                                 │   uploaded files: Docker volumes taskflow_task_files, taskflow_project_files
+                                                 └── notification-service ── your mail provider (the only way out)
 ```
 
 ## One-time setup
@@ -70,7 +71,27 @@ in GitHub; they are only in `/opt/taskflow/.env` on the server.
 ### 3. First sign-in
 
 After the first deployment, sign in with your email address and the password from `sudo grep BOOTSTRAP_ADMIN_PASSWORD /opt/taskflow/.env`.
-Change it under *Profile*, then delete that line from the file.
+Change it under *Profile*, then delete that line from the file. Once emails work (next step), turn on two-factor sign-in for administrators under
+*Profile → Security*, and have a second administrator: they can help each other, see [Locked out](#locked-out).
+
+### 4. Emails (optional)
+
+Without this step nobody gets emails. Everything else works, except the link for a forgotten password and two-factor sign-in, which need them. You need an account at a mail provider that sends for your address. In
+`/opt/taskflow/.env` on the server:
+
+```bash
+MAIL_HOST=smtp.example.com
+MAIL_PORT=587                  # 465 with MAIL_SECURITY=tls
+MAIL_SECURITY=starttls
+MAIL_USERNAME=...
+MAIL_PASSWORD='...'            # single quotes, in case it contains a $ or #
+MAIL_FROM='TaskFlow <no-reply@example.com>'
+APP_URL=https://taskflow.example.com   # already there if server-setup.sh made the file
+```
+
+Then run **Deploy** again with the same version. Assign a task to somebody and look at *System Status* in the web app: it shows how many notifications
+were sent by email and how many failed; the reason is in `docker logs taskflow-notification-service-1`. So that emails do not end up as spam, set up SPF and DKIM for the
+domain as your provider describes. Many hosting companies block port 25; 587 and 465 usually work.
 
 ## Deploy
 
@@ -155,9 +176,38 @@ The new server has other passwords in `.env`; that does not matter. People keep 
 | Is everything all right? | Every 5 minutes: containers, site and API over HTTPS, certificate (14 days), disk (85 %), memory, age of the last backup. Result: `journalctl -u taskflow-check` |
 | Mail when it is not | The Monitor workflow reads `https://<address>/status.txt` ("ok" or "problem" and the time, no details). GitHub mails the person who last changed its schedule. GitHub stops schedules in public repositories after 60 days without activity, and tells you before |
 | State of the containers | `docker ps`, memory: `docker stats --no-stream` |
-| Logs of a service | `docker logs taskflow-task-service-1` (at most 30 MB each). Every answer has an `X-Request-Id`; the same number is in the logs of all services |
+| Is every part working? | *System Status* in the web app, for administrators: MySQL and Redis from each service's point of view, background jobs, events and emails that are waiting |
+| Who did what? | *Audit Log* in the web app, for administrators |
+| Logs of a service | `docker logs taskflow-task-service-1` (at most 30 MB each), one JSON object per line. Every answer has an `X-Request-Id`; the same number is in the logs of all services and in the audit log. Easier to read, with `jq` installed: `docker logs … \| jq -r '[."@timestamp", .log.level, .message] \| @tsv'` |
+| Keep logs longer | Not included. A log collector of your choice (Promtail, Filebeat, Fluent Bit) can read the containers' JSON logs without extra rules |
 | Logs of the web server | `/var/log/nginx/` |
 | Backups | `journalctl -u taskflow-backup` |
+
+## Locked out
+
+| Who | What helps |
+|---|---|
+| Forgotten password | *Forgot your password?* on the sign-in page, if emails are set up. Otherwise an administrator sets a new one under *User Management* |
+| No codes any more, for example because the mailbox is gone | An administrator turns two-factor sign-in off for the person under *User Management* |
+| The only administrator gets no codes, or the mail server is broken | On the server, as below |
+
+```bash
+cd /opt/taskflow
+docker exec -it taskflow-mysql-1 sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot taskflow_auth'
+```
+```sql
+UPDATE users SET two_factor_enabled = 0 WHERE email = 'you@example.com';
+```
+
+After that the password alone is enough. This leaves no entry in the audit log, so note it down, and turn two-factor sign-in on again afterwards.
+
+## Limits on requests
+
+Whoever sends too many requests gets `429` for a while ([numbers](API_CONTRACTS.md#limits-implemented--a3)). To change one, put for example
+`RATE_LIMIT_PER_ADDRESS=6000` into `/opt/taskflow/.env` and deploy again. Raise that one if a large office shares one internet address, and
+`RATE_LIMIT_SIGN_IN` if many people there sign in at the same minute (with a code, a sign-in counts twice).
+
+The page about the API (`/api/docs`) is off on the server, and should stay off: it helps attackers more than users.
 
 ## Security updates
 

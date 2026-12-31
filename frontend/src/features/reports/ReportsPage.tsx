@@ -1,32 +1,63 @@
-import { Download, FileText } from 'lucide-react'
-import { useState } from 'react'
+import { FileText } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { downloadAudit } from '../../api/admin'
 import { ApiError } from '../../api/client'
 import { downloadReport } from '../../api/reports'
-import type { PeriodQuery, ProjectReport, ReportDownload } from '../../api/types'
-import { Button } from '../../components/ui/Button'
+import type { AuditFilter, PeriodQuery, ProjectReport, ReportDownload, ReportFormat } from '../../api/types'
 import { Card, CardHeader } from '../../components/ui/Card'
+import { DownloadButtons, DownloadError } from '../../components/ui/DownloadButtons'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States'
+import { useDownload } from '../../hooks/useDownload'
 import { cn } from '../../utils/cn'
 import { formatCalendarDate, formatDateTime } from '../../utils/format'
-import { saveFile } from '../../utils/saveFile'
 import { PeriodFilters } from '../analytics/PeriodFilters'
 import { PeriodTotals } from '../analytics/PeriodTotals'
 import { ProjectProgressTable } from '../analytics/ProjectProgressTable'
 import { useProjectReport } from '../analytics/queries'
 import { usePeriodFilters } from '../analytics/usePeriodFilters'
+import { useAuth } from '../auth/AuthContext'
+import { addDays, parseISODate } from '../calendar/calendarDates'
 import { TimeReportCard } from '../time/TimeReportCard'
+import { ProductivityCard } from './ProductivityCard'
 
-const DOWNLOADS: { kind: ReportDownload; label: string; description: string }[] = [
+const EXCEL_PDF = ['xlsx', 'pdf'] as const
+const REPORTS: { kind: ReportDownload; label: string; description: string; formats: readonly ReportFormat[] }[] = [
   {
     kind: 'projects',
     label: 'Project summary',
     description: 'One row per project: status, dates, task counts, progress, and tasks created and completed in the period.',
+    formats: [...EXCEL_PDF, 'csv'],
   },
   {
     kind: 'tasks',
     label: 'Task list',
     description: 'Every task open at some point in the period, with assignee, reporter, dates and whether it is overdue now.',
+    formats: [...EXCEL_PDF, 'csv'],
+  },
+  {
+    kind: 'productivity',
+    label: 'Employee productivity',
+    description: 'What each person completed, how much of it on time, and their recorded time, in the projects you manage.',
+    formats: EXCEL_PDF,
+  },
+  {
+    kind: 'workload',
+    label: 'Workload',
+    description: 'Open and overdue tasks and estimated hours per person, right now.',
+    formats: EXCEL_PDF,
+  },
+  {
+    kind: 'time',
+    label: 'Recorded time',
+    description: 'Time by project, person and task, compared with the estimates, in the projects you manage.',
+    formats: EXCEL_PDF,
+  },
+  {
+    kind: 'overdue',
+    label: 'Overdue tasks',
+    description: 'Tasks that are overdue now and were due in the period, the oldest first.',
+    formats: EXCEL_PDF,
   },
 ]
 
@@ -39,7 +70,7 @@ export function ReportsPage() {
     <div>
       <PageHeader
         title="Reports"
-        description="Project and task summaries for a period, covering the projects you can access."
+        description="What happened in a period, as figures here and as files to download."
         actions={report.data && <p className="text-xs text-ink-muted">Updated {formatDateTime(report.data.generatedAt)}</p>}
       />
 
@@ -65,61 +96,67 @@ export function ReportsPage() {
         <ReportPreview data={report.data} dimmed={report.isPlaceholderData} busy={report.isFetching} />
       )}
 
+      {filters.query && <ProductivityCard query={filters.query} />}
       {filters.query && <TimeReportCard query={filters.query} />}
     </div>
   )
 }
 
 function DownloadCard({ query }: { query: PeriodQuery }) {
-  const [pending, setPending] = useState<ReportDownload | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const download = async (kind: ReportDownload) => {
-    setPending(kind)
-    setError(null)
-    try {
-      const file = await downloadReport(kind, query)
-      saveFile(file.blob, file.filename)
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'The download failed. Please try again.')
-    } finally {
-      setPending(null)
-    }
-  }
+  const { hasRole } = useAuth()
+  const downloads = useDownload()
 
   return (
     <Card className="mb-4" aria-labelledby="downloads-title">
       <CardHeader
         titleId="downloads-title"
         title="Download"
-        subtitle={`CSV files for ${formatCalendarDate(query.from)} – ${formatCalendarDate(query.to)}, with the filters above`}
+        subtitle={`Files for ${formatCalendarDate(query.from)} – ${formatCalendarDate(query.to)}, with the filters above`}
       />
-      {error && (
-        <div role="alert" className="mb-3 rounded-lg border border-critical/30 bg-critical/5 px-3 py-2 text-sm text-critical-ink">
-          {error}
-        </div>
-      )}
-      <ul className="grid gap-3 md:grid-cols-2">
-        {DOWNLOADS.map((d) => (
-          <li key={d.kind} className="flex flex-col items-start gap-3 rounded-xl border border-line p-4">
-            <div>
-              <p className="font-medium text-ink">{d.label}</p>
-              <p className="mt-1 text-sm text-ink-muted">{d.description}</p>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
-              loading={pending === d.kind}
-              disabled={pending !== null}
-              onClick={() => download(d.kind)}
-            >
-              Download {d.label.toLowerCase()} (CSV)
-            </Button>
-          </li>
+      <DownloadError message={downloads.error} />
+      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {REPORTS.map((r) => (
+          <DownloadItem key={r.kind} label={r.label} description={r.description}>
+            <DownloadButtons
+              name={r.label}
+              formats={r.formats}
+              downloads={downloads}
+              fetchFile={(format) => downloadReport(r.kind, format, query)}
+            />
+          </DownloadItem>
         ))}
+        {hasRole('ADMIN') && (
+          <DownloadItem
+            label="Audit history"
+            description="Who did what, and when. The Audit log page has more filters. Administrators only."
+          >
+            <DownloadButtons
+              name="Audit history"
+              formats={['xlsx', 'pdf'] as const}
+              downloads={downloads}
+              fetchFile={(format) => downloadAudit(format, auditFilter(query), query.tz)}
+            />
+          </DownloadItem>
+        )}
       </ul>
     </Card>
+  )
+}
+
+/** The audit log takes instants: the period's days where the person is. */
+function auditFilter({ from, to, projectId }: PeriodQuery): AuditFilter {
+  return { from: parseISODate(from)!.toISOString(), to: addDays(parseISODate(to)!, 1).toISOString(), projectId }
+}
+
+function DownloadItem({ label, description, children }: { label: string; description: string; children: ReactNode }) {
+  return (
+    <li className="flex flex-col items-start justify-between gap-3 rounded-xl border border-line p-4">
+      <div>
+        <p className="font-medium text-ink">{label}</p>
+        <p className="mt-1 text-sm text-ink-muted">{description}</p>
+      </div>
+      {children}
+    </li>
   )
 }
 

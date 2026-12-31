@@ -75,7 +75,7 @@ export function useUpdateNotificationPreferences() {
       queryClient.setQueryData<NotificationPreference[]>(preferencesKey, (list) =>
         list?.map((p) => {
           const change = changes.find((c) => c.type === p.type)
-          return change ? { ...p, enabled: change.enabled } : p
+          return change ? { ...p, enabled: change.enabled, email: change.email ?? p.email } : p
         }),
       )
       return { previous }

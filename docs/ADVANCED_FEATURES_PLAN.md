@@ -3,7 +3,7 @@
 Written 2026-12-30 from the code as it is, before any of the 25 advanced features was started. The twelve original phases are in
 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). To avoid mixing them up, the new phases are called **A1 to A7**.
 
-**Status:** A1 ✅ (2026-12-30) · A2 ✅ (2026-12-30) · A3–A7 not started. Sections 1 to 3 describe the state before A1.
+**Status:** A1 ✅ (2026-12-30) · A2 ✅ (2026-12-30) · A3 ✅ (2026-12-31) · A4 ✅ (2026-12-31) · A5–A7 not started. Sections 1 to 3 describe the state before A1.
 
 ## 1. The application today
 
@@ -162,15 +162,15 @@ Known limits:
 | Check | Result |
 |---|---|
 | Backend tests | 498 pass, against real MySQL and Redis |
-| Web tests, types, lint, build | @WEB@ pass, no errors |
-| Browser tests against the complete system | @E2E@ pass, 9 of them new in `frontend/e2e/collaboration.spec.ts` |
+| Web tests, types, lint, build | 270 pass, no errors |
+| Browser tests against the complete system | 37 pass, 9 of them new in `frontend/e2e/collaboration.spec.ts` |
 | Complete system in containers | Starts from nothing. The 9 new browser tests pass there too, through Nginx |
 | Database separation | Each service uses its own tables only, the four new ones included |
 | Interrupted connection | notification-service was restarted while a page was open: the page connected again by itself |
 | Backup with files | Rehearsed: files deleted and replaced after the backup are back after the restore; files that no backup needs any more are removed |
 
-Two existing browser tests were adapted: one counts the additional notification "Added to a project", and the drag helper no longer lets the
-page scroll while a card is held.
+Three existing browser tests were adapted, none of them loosened: one counts the additional notification "Added to a project", one asks for
+the task's own "Edit" button because comments now have one too, and the drag helper no longer lets the page scroll while a card is held.
 
 Known limits:
 
@@ -182,3 +182,133 @@ Known limits:
 - **Very slow uploads:** the gateway waits 30 seconds for an answer. Nginx collects an upload first, so in Docker and on the server this does not
   matter; when a tunnel points directly at the gateway, a 10 MB file needs a connection of about 3 Mbit/s.
 - **Going back to A1** has effects on notifications and histories, listed in [DATABASE.md](DATABASE.md#going-back).
+
+## 8. Phase A3 in detail
+
+| Feature | What it does |
+|---|---|
+| Audit log (13) | Sign-ins, accounts, projects, members, tasks and files of all services in one place, with person, time, old and new value and request ID. A page for administrators with filters by date, person, action and kind. Entries can only be added |
+| Request limits (14) | Per address in the gateway, per signed-in user in the services, counted in Redis over all instances. `429` with the time to wait. All numbers are settings |
+| Locks (15) | One lock in Redis per background job, with a random value of its owner and an end of its own. Nothing else needs one: everything a person does is protected by MySQL |
+| Background jobs (16) | Recurring tasks, reminders, overdue notices, emails, events that did not arrive. Each says when it ran last and since when it fails; the *System status* page shows it |
+| Emails (17) | Assignment, reminder, overdue and invitation, by SMTP, in HTML and plain text. Everybody chooses what they get. Sent in the background, never twice, and several at once become one email |
+| API page (18) | `/api/docs` on the gateway: every public endpoint with fields, examples and errors, straight from the code. A test fails when an endpoint has no description |
+| Monitoring and logs (19) | A page with the state of services, MySQL, Redis, jobs and queues. Logs as JSON in Docker, one line per request in the gateway, one ID through all services |
+| Migrations (20) | V15 to V18, all of them only adding. A test for each service goes through all migrations one by one with data in every table, and fails if a row is lost or changed. How to go back is in [DATABASE.md](DATABASE.md#going-back) |
+
+### Decisions
+
+- **Events are saved before they are sent** (`outgoing_events`), in the same transaction as the change. Until A2 a notification was lost when
+  notification-service was down; for the audit log that would not do. No message broker is needed for it.
+- **The audit log is in notification-service,** because all services already report to it. It is no separate service.
+- **Without Redis nothing stops.** Limits are then counted by each instance, and jobs run without a lock. Refusing all requests instead would turn a
+  small problem into an outage.
+- **Rather no email than two.** If the connection breaks while an email is handed over, nobody knows whether it was accepted. It then counts as
+  failed. The notification in the app is there in any case.
+- **Project progress is not calculated by a job,** although the feature list names one. It is counted when somebody looks and kept for 45 seconds.
+  A job would do the same work for projects nobody opens, and its figures would be older.
+- **No log collector and no metrics server** come along. Elasticsearch or Prometheus with Grafana need memory that the planned server
+  does not have. The logs are in a format all of them read.
+- **An address typed at a failed sign-in is not recorded** if no account has it: people type their password there by mistake.
+
+### Result (2026-12-31)
+
+| Check | Result |
+|---|---|
+| Backend tests | 614 pass, against real MySQL and Redis; emails against a test mail server that also puts off and refuses them on purpose |
+| Web tests, types, lint, build | 281 pass, no errors |
+| Browser tests against the complete system | 45 pass, 8 of them new in `frontend/e2e/operations.spec.ts`; the last one after Redis has been stopped |
+| Complete system in containers | Starts from nothing. All 45 browser tests pass there too, through Nginx, with JSON logs |
+| Networks | The gateway reaches Redis but not MySQL; only notification-service reaches the internet |
+| Database separation | Each service uses its own tables only, the five new ones included |
+| Logs | No errors, and none of the passwords and keys, neither as plain lines nor as JSON |
+| Copying the old data | Rehearsed with the Phase 7 version: accounts, passwords, projects, tasks, comments and settings are there in A3; repeating with `-Replace` works |
+| Going back | The SQL that removes A3 again leaves exactly the tables of A2 |
+
+One existing browser test was extended: the administrator's menu has two more entries, and the test now opens these screens too.
+
+Known limits:
+
+- **Real emails** need a mail account from you; so far they were sent to a test mailbox only.
+- **The email for a forgotten password** comes with that feature in A4, and so do the network addresses of sign-ins.
+- **The audit log starts with A3.** What happened before is in the history of each task only. Nothing deletes old entries.
+- **A project's end date** has no reminder of its own; only tasks have.
+- **The live signal "this project has changed"** is not repeated if it gets lost. An open page then shows the change at its next regular refresh.
+- **Going back to A2** has small effects, listed in [DATABASE.md](DATABASE.md#going-back).
+
+## 9. Phase A4 in detail
+
+| Feature | What it does |
+|---|---|
+| Two-factor sign-in (21) | Everybody can turn it on under *Profile → Security*. A 6-digit code comes by email after the password. Valid for 10 minutes, five tries, another one after a minute and three times at most, ten unused ones per hour. The database holds only a hash that cannot be reversed by trying all codes |
+| Forgotten password (22) | A link by email, once, for 30 minutes. The answer is the same whether the address has an account or not. The new password ends all sessions, and the person gets an email that it was changed |
+| Sessions (23) | A list of where one is signed in, and a way to end one or all others. Ended sessions are refused by all services at once, not only after 15 minutes. Tokens were already replaced at every use, with an alarm if an old one is used again |
+| Sign-in history (24) | Time, result, network address, device and how the session ended, for oneself, and for administrators for every account. Kept for 180 days |
+
+### Decisions
+
+- **The code comes by email, not from an app.** The requirement says OTP; an authenticator app would need a QR code, a stored key per person and
+  recovery codes. It can be added later next to the emails.
+- **Codes and links are not in the table of outgoing events,** because there they would be readable. They are handed over at once and held in memory
+  only. If that fails, the person asks for another one.
+- **Whoever forgets the password still needs the code.** Otherwise the link would switch two-factor sign-in off.
+- **The list of ended sessions is in Redis only.** Asking the auth-service at every request would make it the bottleneck of everything. Without
+  Redis an ended session works until its token expires, 15 minutes at most, as before A4.
+- **No table `user_sessions`:** `refresh_tokens` and the sign-in history together know everything about a session.
+- **Network addresses are not in the audit log,** which is kept for ever, but in the sign-in history, which is not.
+
+### Result (2026-12-31)
+
+| Check | Result |
+|---|---|
+| Backend tests | 705 pass, against real MySQL and Redis |
+| Web tests, types, lint, build | 315 pass, no errors |
+| Browser tests against the complete system | 53 pass, 8 of them new in `frontend/e2e/account-security.spec.ts`, with real emails from a test mailbox |
+| Complete system in containers | Starts from nothing. All 53 browser tests pass there too, through Nginx |
+| Database separation | Each service uses its own tables only, the three new ones included |
+| Logs | No errors, no passwords or keys, and no link for a new password |
+| Copying the old data | Rehearsed with the Phase 7 version: everything is there in A4, and people stay signed in |
+| Going back | The SQL that removes A4 again leaves exactly the tables of A3 |
+| Emergency command for a locked-out administrator | Tried in the containers |
+
+No existing browser test had to be changed.
+
+### Found on the way
+
+- **A session that had ended could come back:** the key before the last one is good for another 30 seconds, for a second tab, and that was also so after
+  signing out. Now it only counts while the session is open.
+- **After more than 15 minutes of standby people were signed out,** although their session was valid for 7 days. The web app sent the expired access token
+  along when it asked for a new one, and the server refuses every request with an expired token. It no longer sends it; a browser test guards this.
+
+Known limits:
+
+- **Real emails** still need a mail account from you. Without it, two-factor sign-in and the link for a forgotten password are off and say so.
+- **Code and link go to the same mailbox.** Whoever can read somebody's emails can set a new password and also gets the code. The second factor protects
+  against stolen and guessed passwords, not against a stolen mailbox.
+- **No recovery codes.** Who gets no emails any more needs an administrator; the way out for the only administrator is in
+  [DEPLOYMENT.md](DEPLOYMENT.md#locked-out).
+- **Device names** come from what the browser says about itself, and network addresses are not turned into places.
+- **Two-factor sign-in is voluntary.** An administrator sees who uses it but cannot require it.
+- **Going back to A3** turns two-factor sign-in off for as long as A3 runs, see [DATABASE.md](DATABASE.md#going-back).
+
+## 10. Phase A5 in detail
+
+| Part | What it does |
+|---|---|
+| Reports as files (25) | Seven reports as Excel and PDF: project summary, task list with the count per status, employee productivity, workload, recorded time, overdue tasks, and the audit history. With date and project filter, on *Reports*; the audit history also on *Audit log* with all of its filters. The two CSV files stay |
+| Employee productivity | New on *Reports*: per person what was completed, how much of it on time, how long it took, what is open and overdue, and the recorded time |
+| Dashboard widgets 1–9 | My tasks for today, upcoming deadlines, overdue tasks, weekly productivity, monthly completion, workload distribution, project risks, estimated and recorded time, and for administrators the newest audit entries |
+| Advanced analytics | New on *Analytics*: completed tasks against the period before, average completion time, share on time, recorded against estimated time |
+
+### Decisions
+
+- **Files and screens use the same calculation.** A report file asks the same code as the dashboard and Analytics, so the figures cannot differ.
+- **Employees get no report files,** as before. Reports about people (productivity, recorded time) only cover projects that the person manages; the
+  audit history is for administrators only.
+- **Tasks without a due date are neither on time nor late,** and only tasks with an estimate *and* recorded time are compared. How many are left out is
+  written next to the figure. What cannot be calculated says "Unavailable".
+- **Files are written row by row,** to a temporary file first. So a long report needs little memory, and an error in the middle gives a message
+  instead of half a file. There is a limit of 50,000 rows for Excel and 5,000 (about 200 pages) for PDF.
+- **Two new libraries:** FastExcel, which writes Excel files row by row, and OpenPDF. Both are open source, and OpenPDF is used in the version for Java 17.
+- **One request for eight widgets,** cached in Redis like the dashboard. Loading and errors are shown once and not eight times; the figures above
+  appear anyway.

@@ -16,3 +16,8 @@ taskflow:
       secret: VEVTVC1PTkxZIHNpZ25pbmcga2V5IC0gbmV2ZXIgdXNlZCBvdXRzaWRlIHRoZSB0ZXN0IHN1aXRl  # base64 of 'TEST-ONLY signing key - never used outside the test suite'
   internal:
     token-secret: VEVTVC1PTkxZIGludGVybmFsIGtleSAtIG5ldmVyIHVzZWQgb3V0c2lkZSB0aGUgdGVzdCBzdWl0ZQ==  # base64 of 'TEST-ONLY internal key - never used outside the test suite'
+    services:
+      notification: http://127.0.0.1:1   # closed port: tests import RecordingEventDelivery
+  outbox:
+    poll-interval: 1h              # a context of an earlier test class must not take the events of this one
+    retry-delay: 200ms

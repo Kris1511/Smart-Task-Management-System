@@ -9,11 +9,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.taskflow.auth.dto.AuthDtos.CreateUserRequest;
+import com.taskflow.auth.dto.AuthDtos.SignInResponse;
 import com.taskflow.auth.dto.AuthDtos.UpdateUserRequest;
 import com.taskflow.auth.dto.AuthDtos.UserResponse;
 import com.taskflow.auth.entity.RefreshToken.RevokedReason;
 import com.taskflow.auth.entity.User;
 import com.taskflow.auth.repository.UserRepository;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
 import com.taskflow.common.error.Exceptions.BadRequestException;
 import com.taskflow.common.error.Exceptions.ConflictException;
 import com.taskflow.common.error.Exceptions.NotFoundException;
@@ -34,11 +38,18 @@ public class UserAdminService {
 	private final UserRepository users;
 	private final PasswordEncoder passwordEncoder;
 	private final RefreshTokenService refreshTokens;
+	private final PasswordChanger passwords;
+	private final SignInHistory history;
+	private final AuditTrail audit;
 
-	public UserAdminService(UserRepository users, PasswordEncoder passwordEncoder, RefreshTokenService refreshTokens) {
+	public UserAdminService(UserRepository users, PasswordEncoder passwordEncoder, RefreshTokenService refreshTokens,
+			PasswordChanger passwords, SignInHistory history, AuditTrail audit) {
 		this.users = users;
 		this.passwordEncoder = passwordEncoder;
 		this.refreshTokens = refreshTokens;
+		this.passwords = passwords;
+		this.history = history;
+		this.audit = audit;
 	}
 
 	@Transactional(readOnly = true)
@@ -53,8 +64,14 @@ public class UserAdminService {
 		return UserResponse.from(find(id));
 	}
 
+	@Transactional(readOnly = true)
+	public PageResponse<SignInResponse> signIns(long id, int page, int size) {
+		find(id);
+		return history.of(id, null, page, size);
+	}
+
 	@Transactional
-	public UserResponse create(CreateUserRequest request) {
+	public UserResponse create(CreateUserRequest request, CurrentUser actor) {
 		PasswordPolicy.validate(request.password());
 		String email = User.normalizeEmail(request.email());
 		if (users.existsByEmail(email)) {
@@ -62,7 +79,10 @@ public class UserAdminService {
 		}
 		User user = new User(request.fullName().trim(), email, passwordEncoder.encode(request.password()), request.role());
 		user.setJobTitle(blankToNull(request.jobTitle()));
-		return UserResponse.from(users.saveAndFlush(user));
+		User saved = users.saveAndFlush(user);
+		audit.record(AuditAction.USER_CREATED, actor.id(), Subject.user(saved.getId(), saved.getFullName()), null,
+				saved.getRole().name());
+		return UserResponse.from(saved);
 	}
 
 	@Transactional
@@ -70,6 +90,7 @@ public class UserAdminService {
 		User user = find(id);
 		boolean self = actor.id() == id;
 		boolean signOut = false;
+		UserChanges changes = new UserChanges(user);
 
 		if (request.role() != null && request.role() != user.getRole()) {
 			if (self) {
@@ -94,17 +115,18 @@ public class UserAdminService {
 
 		User saved = users.saveAndFlush(user);
 		if (signOut) {
-			refreshTokens.revokeAllForUser(id, RevokedReason.ADMIN);
+			refreshTokens.revokeAllForUser(id, RevokedReason.ADMIN, null);
 		}
+		changes.record(audit, actor.id());
 		return UserResponse.from(saved);
 	}
 
 	@Transactional
-	public void resetPassword(long id, String newPassword) {
+	public void resetPassword(long id, String newPassword, CurrentUser actor) {
 		PasswordPolicy.validate(newPassword);
 		User user = find(id);
-		user.setPasswordHash(passwordEncoder.encode(newPassword));
-		refreshTokens.revokeAllForUser(id, RevokedReason.ADMIN);
+		passwords.change(user, newPassword, RevokedReason.ADMIN, null);
+		audit.record(AuditAction.USER_PASSWORD_RESET, actor.id(), Subject.user(id, user.getFullName()));
 	}
 
 	private User find(long id) {

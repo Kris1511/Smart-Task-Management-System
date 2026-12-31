@@ -2,11 +2,13 @@
 #
 #   docker compose --env-file .env -f infrastructure/docker-compose.yml up -d --build           everything
 #   docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mysql redis       only what start-backend.ps1 needs
+#   docker compose --env-file .env -f infrastructure/docker-compose.yml up -d mailbox           a mailbox for trying out emails
 #
 # Published ports are bound to 127.0.0.1, so nothing is reachable from other machines. The host port of MySQL is 3307
 # because a local MySQL already listens on 3306.
 #
-# Networks: the web app and the gateway have no connection to MySQL and Redis, and the services none to the internet.
+# Networks: the web app and the gateway have no connection to MySQL. Only the notification service can reach the internet, for
+# sending emails.
 
 name: taskflow
 
@@ -36,6 +38,22 @@ x-java: &java
     start_period: 6m      # all five start at the same time: one minute on a fast computer, over four on a slow one
     start_interval: 5s
 
+# Optional settings; .env.example explains them. One without a value here is passed on only if it is in .env.
+x-every-process: &every-process
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMAT-ecs}   # one JSON object per line, for programs that collect logs
+  API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  RATE_LIMITS_ENABLED:
+
+x-service: &service
+  <<: *every-process
+  RATE_LIMIT_WRITES:
+  RATE_LIMIT_UPLOADS:
+  RATE_LIMIT_EXPORTS:
+  RATE_LIMIT_PASSWORDS:
+
 x-after-database: &after-database
   db-setup:
     condition: service_completed_successfully
@@ -64,8 +82,8 @@ services:
       start_period: 5m    # the first start creates the database files, which can take minutes on a slow disk
       start_interval: 3s
 
-  # Cache only: nothing is written to disk, so it starts empty. When the memory is full, the entries closest to their end
-  # go first. The services also work without it.
+  # Cached figures, counters of the request limits and locks of background jobs. Nothing is written to disk, so it starts
+  # empty. When the memory is full, the entries closest to their end go first. TaskFlow also works without it.
   redis:
     image: redis:8.12.2-alpine
     <<: *restricted
@@ -80,7 +98,7 @@ services:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     tmpfs:
       - /data
-    networks: [data, local]
+    networks: [data, limits, local]
     healthcheck:
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
@@ -118,6 +136,7 @@ services:
       args:
         SERVICE: auth-service
     environment:
+      <<: *service
       SERVER_PORT: 8081
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
@@ -131,6 +150,8 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrator}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      SIGN_IN_HISTORY_DAYS:
     networks: [data, services]
     depends_on: *after-database
 
@@ -142,15 +163,13 @@ services:
       args:
         SERVICE: project-service
     environment:
+      <<: *service
       SERVER_PORT: 8082
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       PROJECT_DB_NAME: taskflow_project
       PROJECT_DB_USERNAME: taskflow_project_app
       PROJECT_DB_PASSWORD: ${PROJECT_DB_PASSWORD:-}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_ISSUER: ${JWT_ISSUER:-taskflow}
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET:-}
@@ -171,15 +190,13 @@ services:
       args:
         SERVICE: task-service
     environment:
+      <<: *service
       SERVER_PORT: 8083
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       TASK_DB_NAME: taskflow_task
       TASK_DB_USERNAME: taskflow_task_app
       TASK_DB_PASSWORD: ${TASK_DB_PASSWORD:-}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_ISSUER: ${JWT_ISSUER:-taskflow}
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET:-}
@@ -200,6 +217,7 @@ services:
       args:
         SERVICE: notification-service
     environment:
+      <<: *service
       SERVER_PORT: 8084
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
@@ -212,8 +230,27 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       TASK_SERVICE_URL: http://task-service:8083
       PROJECT_SERVICE_URL: http://project-service:8082
-    networks: [data, services]
+      MAIL_HOST: ${MAIL_HOST:-}      # empty = no emails
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SECURITY: ${MAIL_SECURITY:-starttls}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-${CORS_ALLOWED_ORIGINS:-http://localhost:5173}}
+    networks: [data, services, outside]
     depends_on: *after-database
+
+  # A mail server that only collects: nothing leaves this computer. Its web page shows the emails: http://localhost:8025
+  mailbox:
+    image: axllent/mailpit:v1.35.1
+    profiles: [mail]               # only started when it is named, or with --profile mail
+    <<: *restricted
+    user: "65534:65534"
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${MAILBOX_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILBOX_WEB_PORT:-8025}:8025"
+    networks: [services, local]
 
   api-gateway:
     <<: *java
@@ -224,6 +261,11 @@ services:
       args:
         SERVICE: api-gateway
     environment:
+      <<: *every-process
+      RATE_LIMIT_SIGN_IN:
+      RATE_LIMIT_PASSWORD_RESET:
+      RATE_LIMIT_SESSION:
+      RATE_LIMIT_PER_ADDRESS:
       SERVER_PORT: 8080
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       AUTH_SERVICE_URL: http://auth-service:8081
@@ -232,7 +274,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:8084
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
-    networks: [services, web]
+    networks: [services, limits, web]
 
   web:
     <<: *restricted
@@ -256,8 +298,11 @@ networks:
     internal: true
   services:             # the gateway and the services
     internal: true
+  limits:               # the gateway and Redis
+    internal: true
+  outside:              # lets the notification service reach a mail server on the internet
   web:                  # the web app and the gateway
-  local:                # only lets MySQL and Redis publish their port on this computer
+  local:                # only lets MySQL, Redis and the mailbox publish their ports on this computer
 
 volumes:
   mysql_data:

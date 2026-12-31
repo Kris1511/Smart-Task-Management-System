@@ -3,6 +3,7 @@ package com.taskflow.notification.live;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,8 +28,10 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.jayway.jsonpath.JsonPath;
+import com.taskflow.common.security.RevokedSessions;
 import com.taskflow.common.security.Role;
 import com.taskflow.support.IntegrationTestSupport;
 import com.taskflow.testsupport.TestAccessTokens;
@@ -45,6 +48,10 @@ class LiveConnectionTest extends IntegrationTestSupport {
 
 	@LocalServerPort
 	private int port;
+
+	/** Without Redis there would be none. */
+	@MockitoBean
+	private RevokedSessions revokedSessions;
 
 	private final HttpClient http = HttpClient.newHttpClient();
 	private final List<Client> clients = new ArrayList<>();
@@ -208,6 +215,26 @@ class LiveConnectionTest extends IntegrationTestSupport {
 		// It stays the connection of the same person.
 		extended.signIn(token(pm, LONG));
 		assertThat(extended.closeCode()).isEqualTo(1008);
+	}
+
+	@Test
+	void theConnectionEndsWithTheSession() throws Exception {
+		Client ended = connect();
+		ended.signIn(TestAccessTokens.token(security, employee.getId(), employee.getRole(), "session-1", LONG));
+		ended.await("ready", 1);
+		Client other = connect();
+		other.signIn(TestAccessTokens.token(security, employee.getId(), employee.getRole(), "session-2", LONG));
+		other.await("ready", 1);
+
+		when(revokedSessions.contains("session-1")).thenReturn(true);
+		when(revokedSessions.among(argThat(ids -> ids != null && ids.contains("session-1")))).thenReturn(Set.of("session-1"));
+
+		assertThat(ended.closeCode()).isEqualTo(4401);
+		other.await("ping", other.ofType("ping").size() + 2);
+		assertThat(other.closed).isNotDone();
+		Client again = connect();
+		again.signIn(TestAccessTokens.token(security, employee.getId(), employee.getRole(), "session-1", LONG));
+		assertThat(again.closeCode()).isEqualTo(4401);
 	}
 
 	@Test

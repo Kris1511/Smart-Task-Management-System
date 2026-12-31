@@ -16,11 +16,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.jayway.jsonpath.JsonPath;
-import com.taskflow.testsupport.TestcontainersConfiguration;
 import com.taskflow.auth.entity.User;
 import com.taskflow.auth.repository.UserRepository;
-import com.taskflow.auth.security.JwtTokenService;
 import com.taskflow.common.security.Role;
+import com.taskflow.common.security.SecurityProperties;
+import com.taskflow.testsupport.RecordingEventDelivery;
+import com.taskflow.testsupport.TestAccessTokens;
+import com.taskflow.testsupport.TestcontainersConfiguration;
 
 import jakarta.servlet.http.Cookie;
 
@@ -30,7 +32,7 @@ import jakarta.servlet.http.Cookie;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, RecordingEventDelivery.class, RecordingAccountEmails.class })
 public abstract class IntegrationTestSupport {
 
 	public static final String PASSWORD = "Correct-Horse-9";
@@ -46,10 +48,16 @@ public abstract class IntegrationTestSupport {
 	protected PasswordEncoder passwordEncoder;
 
 	@Autowired
-	protected JwtTokenService jwt;
+	private SecurityProperties security;
 
 	@Autowired
 	protected JdbcTemplate jdbc;
+
+	@Autowired
+	protected RecordingEventDelivery notificationService;
+
+	@Autowired
+	protected RecordingAccountEmails emails;
 
 	protected User createUser(Role role) {
 		return createUser(role, true);
@@ -62,9 +70,9 @@ public abstract class IntegrationTestSupport {
 		return users.saveAndFlush(user);
 	}
 
-	/** Authorization header value for a freshly signed access token. */
+	/** Authorization header value for an access token that belongs to no session. For one that does, sign in. */
 	protected String bearer(User user) {
-		return "Bearer " + jwt.issue(user.getId(), user.getRole()).value();
+		return TestAccessTokens.bearer(security, user.getId(), user.getRole());
 	}
 
 	protected MvcResult login(String email, String password) throws Exception {

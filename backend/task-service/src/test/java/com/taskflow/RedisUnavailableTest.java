@@ -17,9 +17,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.taskflow.common.security.Role;
 import com.taskflow.common.security.SecurityProperties;
 import com.taskflow.support.FakeProjectDirectory;
-import com.taskflow.support.RecordingTaskEventReceiver;
 import com.taskflow.testsupport.FakeAuthConfiguration;
 import com.taskflow.testsupport.FakeUserDirectory;
+import com.taskflow.testsupport.RecordingEventDelivery;
 import com.taskflow.testsupport.TestAccessTokens;
 import com.taskflow.testsupport.TestUser;
 import com.taskflow.testsupport.TestcontainersConfiguration;
@@ -28,7 +28,7 @@ import com.taskflow.testsupport.TestcontainersConfiguration;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, FakeAuthConfiguration.class, FakeProjectDirectory.class,
-		RecordingTaskEventReceiver.class })
+		RecordingEventDelivery.class })
 class RedisUnavailableTest {
 
 	@Autowired

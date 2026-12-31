@@ -13,14 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -29,6 +27,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+
+import com.taskflow.common.redis.RedisAccess;
 
 /**
  * Short-lived copies in Redis of figures computed from projects (SRS §10). MySQL stays the source of truth.
@@ -63,16 +63,15 @@ public class ProjectCache {
 			return #KEYS
 			""", Long.class);
 
-	private final StringRedisTemplate redis;
+	private final RedisAccess redis;
 	private final JsonMapper json;
 	private final List<ProjectChangeListener> listeners;
-	private final AtomicBoolean unavailable = new AtomicBoolean();
 
 	public ProjectCache(StringRedisTemplate redis, JsonMapper json) {
-		this(redis, json, List.of());
+		this(new RedisAccess(redis), json, List.of());
 	}
 
-	public ProjectCache(StringRedisTemplate redis, JsonMapper json, List<ProjectChangeListener> listeners) {
+	public ProjectCache(RedisAccess redis, JsonMapper json, List<ProjectChangeListener> listeners) {
 		this.redis = redis;
 		this.json = json;
 		this.listeners = List.copyOf(listeners);
@@ -172,8 +171,8 @@ public class ProjectCache {
 	}
 
 	private void setMark(long projectId) {
-		ask(() -> {
-			redis.opsForValue().set(markKey(projectId), UUID.randomUUID().toString(), MARK_TTL);
+		redis.ask(r -> {
+			r.opsForValue().set(markKey(projectId), UUID.randomUUID().toString(), MARK_TTL);
 			return true;
 		});
 	}
@@ -187,7 +186,7 @@ public class ProjectCache {
 	}
 
 	private List<String> read(List<String> keys) {
-		return ask(() -> redis.opsForValue().multiGet(keys));
+		return redis.ask(r -> r.opsForValue().multiGet(keys));
 	}
 
 	private void write(Map<String, String> copies, Duration ttl) {
@@ -197,27 +196,7 @@ public class ProjectCache {
 		List<String> keys = List.copyOf(copies.keySet());
 		List<String> arguments = new ArrayList<>(List.of(String.valueOf(ttl.toMillis())));
 		keys.forEach(key -> arguments.add(copies.get(key)));
-		ask(() -> redis.execute(STORE, keys, arguments.toArray()));
-	}
-
-	/**
-	 * The answer, or null if Redis could not be asked. Catches everything on purpose: no fault in here may fail a request,
-	 * least of all one whose change is already committed. Logged when it starts and when it ends, not every time.
-	 */
-	private <R> R ask(Supplier<R> question) {
-		try {
-			R answer = question.get();
-			if (unavailable.compareAndSet(true, false)) {
-				log.info("Redis is available again");
-			}
-			return answer;
-		} catch (RuntimeException ex) {
-			if (unavailable.compareAndSet(false, true)) {
-				log.warn("Redis is not available, working without the cache: {}",
-						NestedExceptionUtils.getMostSpecificCause(ex).toString());
-			}
-			return null;
-		}
+		redis.ask(r -> r.execute(STORE, keys, arguments.toArray()));
 	}
 
 	private <T> String encode(String state, T value) {

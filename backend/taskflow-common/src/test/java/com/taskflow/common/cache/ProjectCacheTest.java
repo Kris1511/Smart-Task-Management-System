@@ -41,6 +41,9 @@ import org.springframework.transaction.support.TransactionSynchronizationUtils;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import com.taskflow.common.config.TimeConfig;
+import com.taskflow.common.redis.RedisConfig;
+
 /**
  * {@link ProjectCache} against a real Redis, with the settings the services use (taskflow-cache-defaults.yml). Every test
  * uses projects and keys of its own.
@@ -75,12 +78,12 @@ class ProjectCacheTest {
 
 	@Configuration(proxyBeanMethods = false)
 	@ImportAutoConfiguration({ DataRedisAutoConfiguration.class, JacksonAutoConfiguration.class })
-	@Import(CacheConfig.class)
+	@Import({ CacheConfig.class, RedisConfig.class, TimeConfig.class })
 	static class OnlyTheCache {
 	}
 
 	private static ConfigurableApplicationContext open(String host, int port, String... more) {
-		List<String> settings = new ArrayList<>(List.of("--spring.config.location=classpath:taskflow-cache-defaults.yml",
+		List<String> settings = new ArrayList<>(List.of("--spring.config.location=classpath:taskflow-redis-defaults.yml,classpath:taskflow-cache-defaults.yml",
 				"--spring.data.redis.host=" + host, "--spring.data.redis.port=" + port));
 		settings.addAll(List.of(more));
 		return new SpringApplicationBuilder(OnlyTheCache.class).web(WebApplicationType.NONE).run(settings.toArray(String[]::new));

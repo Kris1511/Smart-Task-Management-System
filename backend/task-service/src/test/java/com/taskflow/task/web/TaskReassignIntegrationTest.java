@@ -64,7 +64,7 @@ class TaskReassignIntegrationTest extends TaskTestSupport {
 			assertThat(jdbc.queryForList("SELECT CONCAT(actor_user_id, ':', old_value, '>', new_value) FROM task_history "
 					+ "WHERE task_id = ? AND type = 'ASSIGNEE_CHANGED'", String.class, id))
 					.containsExactly(pm.getId() + ":" + busy.getId() + ">" + free.getId());
-			assertThat(notificationService.awaitEvents(id, 3)).extracting(TaskNotificationEvent::kind)
+			assertThat(notificationService.awaitTaskEvents(id, 3)).extracting(TaskNotificationEvent::kind)
 					.containsExactly(Kind.ASSIGNED, Kind.ASSIGNED, Kind.UNASSIGNED);
 		}
 		// Nothing changed for the third task.

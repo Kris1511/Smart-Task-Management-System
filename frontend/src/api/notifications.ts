@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { AppNotification, NotificationPreference, NotificationType, Page } from './types'
+import type { AppNotification, NotificationPreference, NotificationPreferenceChange, Page } from './types'
 
 export interface NotificationQuery {
   unread?: boolean
@@ -40,9 +40,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
 }
 
 /** Only the listed types change. Returns every type with its new setting. */
-export async function updateNotificationPreferences(
-  changes: { type: NotificationType; enabled: boolean }[],
-): Promise<NotificationPreference[]> {
+export async function updateNotificationPreferences(changes: NotificationPreferenceChange[]): Promise<NotificationPreference[]> {
   const { data } = await apiClient.put<NotificationPreference[]>('/notifications/preferences', { preferences: changes })
   return data
 }

@@ -28,8 +28,10 @@ import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.taskflow.common.redis.RedisAccess;
 import com.taskflow.common.security.JwtClaims;
 import com.taskflow.common.security.JwtConfig;
+import com.taskflow.common.security.RevokedSessions;
 import com.taskflow.common.security.SecurityProperties;
 
 /** Service tokens are accepted only on /internal/**, and user tokens never are. */
@@ -98,7 +100,7 @@ class InternalTokenServiceTest {
 	void serviceTokenIsRejectedByTheUserTokenDecoder() {
 		String userSecret = randomSecret();
 		JwtDecoder userDecoder = JwtConfig.decoder(JwtConfig.signingKey(userSecret),
-				new SecurityProperties.Jwt(userSecret, "taskflow", "taskflow-api"));
+				new SecurityProperties.Jwt(userSecret, "taskflow", "taskflow-api"), new RevokedSessions(new RedisAccess(null)));
 		// Even if someone configured both secrets the same, audience and role checks still reject it.
 		String token = new InternalTokenService(JwtConfig.signingKey(userSecret), "task-service", Duration.ofSeconds(60),
 				Clock.systemUTC()).token();

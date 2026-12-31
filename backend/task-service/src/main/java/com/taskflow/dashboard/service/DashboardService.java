@@ -1,7 +1,6 @@
 package com.taskflow.dashboard.service;
 
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,7 +22,6 @@ import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.auth.api.UserSummary;
 import com.taskflow.common.cache.CacheProperties;
 import com.taskflow.common.cache.ProjectCache;
-import com.taskflow.common.error.Exceptions.BadRequestException;
 import com.taskflow.common.security.CurrentUser;
 import com.taskflow.dashboard.dto.DashboardDtos.ActivityCell;
 import com.taskflow.dashboard.dto.DashboardDtos.DashboardSummary;
@@ -67,32 +65,21 @@ public class DashboardService {
 		this.clock = clock;
 	}
 
-	/** Parses an IANA zone such as "Asia/Kolkata"; blank means UTC. */
-	public static ZoneId parseZone(String tz) {
-		if (tz == null || tz.isBlank()) {
-			return ZoneId.of("UTC");
-		}
-		if (tz.length() > 64) {
-			throw new BadRequestException("tz must be an IANA time zone such as Europe/London.");
-		}
-		try {
-			return ZoneId.of(tz.trim());
-		} catch (DateTimeException e) {
-			throw new BadRequestException("tz must be an IANA time zone such as Europe/London.");
-		}
-	}
-
 	/**
 	 * Cached for a short time. Which projects the caller can see is asked every time and is part of the cached copy's
 	 * scope, so losing access to a project, or a project's new status or end date, shows at once.
 	 */
 	public DashboardSummary summary(CurrentUser actor, ZoneId zone) {
-		LocalDate today = LocalDate.ofInstant(Instant.now(clock), zone);
 		List<ProjectInfo> visible = projects.visibleLiveProjects(actor);
-		String scope = zone.getId() + ' ' + today + visible.stream().sorted(Comparator.comparingLong(ProjectInfo::id))
-				.map(p -> "\n" + p.id() + ' ' + p.status() + ' ' + p.endDate()).collect(Collectors.joining());
-		return cache.get("dashboard:user:" + actor.id(), ttl.dashboardTtl(), scope,
+		return cache.get("dashboard:user:" + actor.id(), ttl.dashboardTtl(),
+				cacheScope(visible, zone, LocalDate.ofInstant(Instant.now(clock), zone)),
 				visible.stream().map(ProjectInfo::id).toList(), DashboardSummary.class, () -> compute(visible, zone));
+	}
+
+	/** Everything the figures depend on besides the tasks and members of the projects. */
+	static String cacheScope(List<ProjectInfo> visible, ZoneId zone, LocalDate today) {
+		return zone.getId() + ' ' + today + visible.stream().sorted(Comparator.comparingLong(ProjectInfo::id))
+				.map(p -> "\n" + p.id() + ' ' + p.status() + ' ' + p.endDate() + ' ' + p.name()).collect(Collectors.joining());
 	}
 
 	private DashboardSummary compute(List<ProjectInfo> visible, ZoneId zone) {
@@ -109,8 +96,8 @@ public class DashboardService {
 		Kpis kpis = new Kpis(
 				visible.stream().filter(ProjectInfo::active).count(),
 				utilization(memberIds, directory, stats.openByAssignee()),
-				stats.averageCompletionDays() == null ? null : round(stats.averageCompletionDays(), 1),
-				visible.stream().filter(p -> atRisk(p, stats, today)).count());
+				stats.averageCompletionDays() == null ? null : CompletedWork.round(stats.averageCompletionDays(), 1),
+				visible.stream().filter(p -> atRisk(p, stats.projectsWithOverdue().contains(p.id()), today)).count());
 
 		return new DashboardSummary(now, zone.getId(), kpis, stats.overdue(),
 				stats.byStatus().entrySet().stream().map(e -> new StatusCount(e.getKey(), e.getValue())).toList(),
@@ -120,12 +107,12 @@ public class DashboardService {
 	}
 
 	/** An active project is at risk when it has overdue tasks or its end date has passed. */
-	static boolean atRisk(ProjectInfo project, TaskStatisticsSnapshot stats, LocalDate today) {
-		if (!project.active()) {
-			return false;
-		}
-		return stats.projectsWithOverdue().contains(project.id())
-				|| (project.endDate() != null && project.endDate().isBefore(today));
+	static boolean atRisk(ProjectInfo project, boolean hasOverdueTasks, LocalDate today) {
+		return project.active() && (hasOverdueTasks || endDatePassed(project, today));
+	}
+
+	static boolean endDatePassed(ProjectInfo project, LocalDate today) {
+		return project.endDate() != null && project.endDate().isBefore(today);
 	}
 
 	/** Share of active team members with at least one unfinished task; null when there is no active member. */
@@ -143,7 +130,7 @@ public class DashboardService {
 				busy++;
 			}
 		}
-		return activeMembers == 0 ? null : round((double) busy / activeMembers, 4);
+		return activeMembers == 0 ? null : CompletedWork.round((double) busy / activeMembers, 4);
 	}
 
 	/** Hourly buckets for the last {@value #ACTIVITY_DAYS} local days (today included), compared with the 7 before. */
@@ -166,12 +153,19 @@ public class DashboardService {
 		List<ActivityCell> cells = buckets.entrySet().stream()
 				.map(e -> new ActivityCell(e.getKey().toLocalDate(), e.getKey().getHour(), e.getValue()))
 				.toList();
-		Double change = previous == 0 ? null : round((double) (current.size() - previous) / previous, 4);
+		Double change = previous == 0 ? null : CompletedWork.round((double) (current.size() - previous) / previous, 4);
 		return new TeamActivity(from, today, current.size(), change, cells);
 	}
 
-	/** Busiest first: workload status, then open tasks, then name. Inactive users appear only while they hold open tasks. */
+	/** The first {@value #MAX_WORKLOAD_ROWS} of {@link #everybodysWorkload}. */
 	static List<WorkloadRow> workload(Set<Long> people, Map<Long, UserSummary> directory, Map<Long, AssigneeLoad> load) {
+		List<WorkloadRow> rows = everybodysWorkload(people, directory, load);
+		return rows.size() > MAX_WORKLOAD_ROWS ? List.copyOf(rows.subList(0, MAX_WORKLOAD_ROWS)) : rows;
+	}
+
+	/** Busiest first: workload status, then open tasks, then name. Inactive users appear only while they hold open tasks. */
+	static List<WorkloadRow> everybodysWorkload(Set<Long> people, Map<Long, UserSummary> directory,
+			Map<Long, AssigneeLoad> load) {
 		List<WorkloadRow> rows = new ArrayList<>();
 		for (long id : people) {
 			UserSummary user = directory.get(id);
@@ -189,11 +183,6 @@ public class DashboardService {
 				.thenComparing(Comparator.comparingLong(WorkloadRow::activeTasks).reversed())
 				.thenComparing(WorkloadRow::fullName, String.CASE_INSENSITIVE_ORDER)
 				.thenComparingLong(WorkloadRow::userId));
-		return rows.size() > MAX_WORKLOAD_ROWS ? List.copyOf(rows.subList(0, MAX_WORKLOAD_ROWS)) : rows;
-	}
-
-	private static double round(double value, int decimals) {
-		double scale = Math.pow(10, decimals);
-		return Math.round(value * scale) / scale;
+		return rows;
 	}
 }

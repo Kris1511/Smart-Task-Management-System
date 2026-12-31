@@ -4,14 +4,22 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.taskflow.auth.dto.AuthDtos.UserResponse;
 import com.taskflow.auth.entity.RefreshToken.RevokedReason;
+import com.taskflow.auth.entity.SignIn.Result;
+import com.taskflow.auth.entity.TwoFactorCode;
+import com.taskflow.auth.entity.TwoFactorCode.Purpose;
 import com.taskflow.auth.entity.User;
 import com.taskflow.auth.repository.UserRepository;
 import com.taskflow.auth.security.JwtTokenService;
 import com.taskflow.auth.security.JwtTokenService.IssuedToken;
 import com.taskflow.auth.service.RefreshTokenService.IssuedRefreshToken;
 import com.taskflow.auth.service.RefreshTokenService.Rotation;
-import com.taskflow.auth.dto.AuthDtos.UserResponse;
+import com.taskflow.auth.service.TwoFactorService.NewCode;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
+import com.taskflow.common.error.ApiException;
 import com.taskflow.common.error.Exceptions.UnauthorizedException;
 
 /** Sign-in, session refresh, sign-out and "who am I". */
@@ -31,21 +39,37 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtTokenService jwt;
 	private final RefreshTokenService refreshTokens;
+	private final TwoFactorService twoFactor;
+	private final SignInHistory history;
 	private final LoginRateLimiter rateLimiter;
+	private final AuditTrail audit;
 
 	public AuthService(UserRepository users, PasswordEncoder passwordEncoder, JwtTokenService jwt,
-			RefreshTokenService refreshTokens, LoginRateLimiter rateLimiter) {
+			RefreshTokenService refreshTokens, TwoFactorService twoFactor, SignInHistory history, LoginRateLimiter rateLimiter,
+			AuditTrail audit) {
 		this.users = users;
 		this.passwordEncoder = passwordEncoder;
 		this.jwt = jwt;
 		this.refreshTokens = refreshTokens;
+		this.twoFactor = twoFactor;
+		this.history = history;
 		this.rateLimiter = rateLimiter;
+		this.audit = audit;
 	}
 
-	@Transactional
-	public Session login(String email, String password, String clientIp) {
+	/** Either a session or, with two-factor sign-in, a code that must be entered first. */
+	public sealed interface Outcome permits Session, CodeNeeded {
+	}
+
+	/** @param code to be sent now, see {@link TwoFactorService#send} */
+	public record CodeNeeded(NewCode code) implements Outcome {
+	}
+
+	/** {@code noRollbackFor}: a failed attempt changes nothing but must be recorded. */
+	@Transactional(noRollbackFor = ApiException.class)
+	public Outcome login(String email, String password, ClientInfo client) {
 		String normalized = User.normalizeEmail(email);
-		rateLimiter.checkAllowed(normalized, clientIp);
+		rateLimiter.checkAllowed(normalized, client.ipAddress());
 
 		User user = users.findByEmail(normalized).orElse(null);
 		boolean passwordOk;
@@ -58,15 +82,46 @@ public class AuthService {
 		}
 
 		if (user == null || !passwordOk || !user.isActive()) {
-			rateLimiter.recordFailure(normalized, clientIp);
+			rateLimiter.recordFailure(normalized, client.ipAddress());
+			audit.record(AuditAction.SIGN_IN_FAILED, null, user == null ? Subject.UNKNOWN_USER : subject(user));
+			if (user != null) {
+				history.attempt(user.getId(), passwordOk ? Result.ACCOUNT_INACTIVE : Result.WRONG_PASSWORD, client);
+			}
 			throw new UnauthorizedException(INVALID_CREDENTIALS);
 		}
-		rateLimiter.recordSuccess(normalized);
-
 		if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
 			user.setPasswordHash(passwordEncoder.encode(password));
 		}
+		if (user.isTwoFactorEnabled()) {
+			// Failed attempts are not forgotten yet: otherwise the right password would allow any number of codes to be tried.
+			long attempt = history.attempt(user.getId(), Result.CODE_NOT_ENTERED, client);
+			return new CodeNeeded(twoFactor.create(user, Purpose.SIGN_IN, attempt));
+		}
+		rateLimiter.recordSuccess(normalized);
 		IssuedRefreshToken refresh = refreshTokens.startSession(user.getId());
+		history.signedIn(user.getId(), refresh.sessionId(), client);
+		audit.record(AuditAction.SIGNED_IN, user.getId(), subject(user));
+		return session(user, refresh);
+	}
+
+	/** The second step with two-factor sign-in. {@code noRollbackFor}: a wrong code must be counted and recorded. */
+	@Transactional(noRollbackFor = ApiException.class)
+	public Session completeLogin(String challenge, String code, ClientInfo client) {
+		TwoFactorCode waiting = twoFactor.waiting(challenge, Purpose.SIGN_IN);
+		User user = users.findById(waiting.getUserId()).filter(u -> u.isActive() && u.isTwoFactorEnabled())
+				.orElseThrow(() -> TwoFactorService.expired(Purpose.SIGN_IN));
+		rateLimiter.checkAllowed(user.getEmail(), client.ipAddress());
+		Long attempt = waiting.getSignInId();
+		if (!twoFactor.accept(waiting, challenge, code)) {
+			rateLimiter.recordFailure(user.getEmail(), client.ipAddress());
+			history.wrongCode(attempt);
+			audit.record(AuditAction.SIGN_IN_FAILED, null, subject(user), null, Result.WRONG_CODE.name());
+			throw twoFactor.rejection(waiting);
+		}
+		rateLimiter.recordSuccess(user.getEmail());
+		IssuedRefreshToken refresh = refreshTokens.startSession(user.getId());
+		history.completed(attempt, user.getId(), refresh.sessionId(), client);
+		audit.record(AuditAction.SIGNED_IN, user.getId(), subject(user));
 		return session(user, refresh);
 	}
 
@@ -99,8 +154,12 @@ public class AuthService {
 	}
 
 	private Session session(User user, IssuedRefreshToken refresh) {
-		IssuedToken access = jwt.issue(user.getId(), user.getRole());
+		IssuedToken access = jwt.issue(user.getId(), user.getRole(), refresh.sessionId());
 		return new Session(access, refresh, UserResponse.from(user));
+	}
+
+	private static Subject subject(User user) {
+		return Subject.user(user.getId(), user.getFullName());
 	}
 
 	private String dummyHash() {
@@ -112,6 +171,6 @@ public class AuthService {
 		return hash;
 	}
 
-	public record Session(IssuedToken accessToken, IssuedRefreshToken refreshToken, UserResponse user) {
+	public record Session(IssuedToken accessToken, IssuedRefreshToken refreshToken, UserResponse user) implements Outcome {
 	}
 }

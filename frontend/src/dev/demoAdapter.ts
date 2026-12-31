@@ -112,6 +112,7 @@ async function handle(config: InternalAxiosRequestConfig): Promise<AxiosResponse
       role: request.role,
       jobTitle: request.jobTitle?.trim() || null,
       active: true,
+      twoFactorEnabled: false,
       createdAt: now,
       updatedAt: now,
     }

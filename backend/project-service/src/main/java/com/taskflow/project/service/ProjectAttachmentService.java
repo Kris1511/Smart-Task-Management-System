@@ -6,6 +6,9 @@ import java.time.Instant;
 import org.springframework.stereotype.Service;
 
 import com.taskflow.auth.api.UserDirectory;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
 import com.taskflow.common.cache.ProjectCache;
 import com.taskflow.common.files.AttachmentService;
 import com.taskflow.common.files.FileStore;
@@ -21,12 +24,14 @@ public class ProjectAttachmentService extends AttachmentService<ProjectAttachmen
 
 	private final ProjectAccess access;
 	private final ProjectCache cache;
+	private final AuditTrail audit;
 
 	ProjectAttachmentService(ProjectAttachmentRepository attachments, FileStore files, UserDirectory users, Clock clock,
-			ProjectAccess access, ProjectCache cache) {
+			ProjectAccess access, ProjectCache cache, AuditTrail audit) {
 		super(attachments, files, users, clock);
 		this.access = access;
 		this.cache = cache;
+		this.audit = audit;
 	}
 
 	@Override
@@ -42,6 +47,13 @@ public class ProjectAttachmentService extends AttachmentService<ProjectAttachmen
 
 	@Override
 	protected void changed(Item item, Change change, String oldName, String newName, CurrentUser actor) {
+		AuditAction action = switch (change) {
+			case ADDED -> AuditAction.FILE_ADDED;
+			case REPLACED -> AuditAction.FILE_REPLACED;
+			case DELETED -> AuditAction.FILE_DELETED;
+		};
+		String project = access.view(item.id(), actor).project().getName();
+		audit.record(action, actor.id(), Subject.project(item.id(), project), oldName, newName);
 		cache.projectChanged(item.id());
 	}
 }

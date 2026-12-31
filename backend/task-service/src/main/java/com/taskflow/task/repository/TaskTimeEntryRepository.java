@@ -63,6 +63,24 @@ public interface TaskTimeEntryRepository extends JpaRepository<TaskTimeEntry, Lo
 			""")
 	List<TaskEffort> findEffort(@Param("taskIds") Collection<Long> taskIds);
 
+	/** Estimate and all finished time of each live task completed in the period. */
+	@Query("""
+			select t.projectId as projectId, t.estimatedMinutes as estimatedMinutes, sum(e.durationSeconds) as seconds
+			from Task t left join TaskTimeEntry e on e.taskId = t.id
+			where t.deletedAt is null and t.projectId in :projectIds and t.completedAt >= :from and t.completedAt < :to
+			group by t.id, t.projectId, t.estimatedMinutes
+			""")
+	List<CompletedTotal> findCompletedEffort(@Param("projectIds") Collection<Long> projectIds, @Param("from") Instant from,
+			@Param("to") Instant to);
+
+	interface CompletedTotal {
+		long getProjectId();
+
+		Integer getEstimatedMinutes();
+
+		Long getSeconds();
+	}
+
 	interface TimeTotal {
 		long getProjectId();
 

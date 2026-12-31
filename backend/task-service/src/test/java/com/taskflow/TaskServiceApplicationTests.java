@@ -11,6 +11,6 @@ class TaskServiceApplicationTests extends ServiceBaselineTests {
 
 	@Test
 	void flywayMigrationsAreApplied() {
-		assertThat(appliedMigrations()).containsExactly("4", "8", "9", "10", "12", "13");
+		assertThat(appliedMigrations()).containsExactly("4", "8", "9", "10", "12", "13", "17");
 	}
 }

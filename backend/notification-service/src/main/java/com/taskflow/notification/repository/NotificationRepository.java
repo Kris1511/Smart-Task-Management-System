@@ -1,7 +1,9 @@
 package com.taskflow.notification.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,7 +25,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
 	Optional<Notification> findByIdAndRecipientUserId(long id, long recipientUserId);
 
-	boolean existsByDedupeKey(String dedupeKey);
+	boolean existsByDedupeKeyIn(Collection<String> dedupeKeys);
+
+	/** Those among {@code keys} that are taken. */
+	@Query("select n.dedupeKey from Notification n where n.dedupeKey in :keys")
+	Set<String> findDedupeKeys(@Param("keys") Collection<String> keys);
 
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
 	@Query("update Notification n set n.read = true, n.readAt = :at where n.recipientUserId = :recipient and n.read = false")

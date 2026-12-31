@@ -9,12 +9,12 @@ import { renderApp } from '../../test/renderApp'
 // api/notifications is mocked for every test in test/setup.ts; these tests set its answers.
 
 const ALL_ON: NotificationPreference[] = [
-  { type: 'TASK_ASSIGNED', enabled: true, optional: false },
-  { type: 'TASK_UNASSIGNED', enabled: true, optional: false },
-  { type: 'TASK_STATUS_CHANGED', enabled: true, optional: true },
-  { type: 'TASK_UPDATED', enabled: true, optional: true },
-  { type: 'TASK_COMMENTED', enabled: true, optional: true },
-  { type: 'TASK_DUE_SOON', enabled: true, optional: true },
+  { type: 'TASK_ASSIGNED', enabled: true, optional: false, email: null },
+  { type: 'TASK_UNASSIGNED', enabled: true, optional: false, email: null },
+  { type: 'TASK_STATUS_CHANGED', enabled: true, optional: true, email: null },
+  { type: 'TASK_UPDATED', enabled: true, optional: true, email: null },
+  { type: 'TASK_COMMENTED', enabled: true, optional: true, email: null },
+  { type: 'TASK_DUE_SOON', enabled: true, optional: true, email: null },
 ]
 
 beforeEach(() => {
@@ -70,6 +70,28 @@ describe('SettingsPage — notifications', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: /due soon/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unavailable.')
     expect(screen.getByRole('checkbox', { name: /due soon/i })).toBeChecked()
+  })
+
+  it('offers emails only where the server sends them, and saves the choice', async () => {
+    const withEmail = ALL_ON.map((p) => (p.type === 'TASK_ASSIGNED' || p.type === 'TASK_DUE_SOON' ? { ...p, email: true } : p))
+    vi.mocked(getNotificationPreferences).mockResolvedValue(withEmail)
+    vi.mocked(updateNotificationPreferences).mockReturnValue(new Promise(() => {}))
+    renderApp('/settings', 'EMPLOYEE')
+
+    // Being assigned cannot be switched off, but its email can.
+    const email = await screen.findByRole('checkbox', { name: 'Email: Assigned to a task' })
+    expect(email).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: 'Email: Comments' })).not.toBeInTheDocument()
+    await userEvent.click(email)
+    expect(updateNotificationPreferences).toHaveBeenCalledWith([{ type: 'TASK_ASSIGNED', enabled: true, email: false }])
+    expect(email).not.toBeChecked()
+
+    // Without the notification there is no email about it either.
+    const dueSoon = screen.getByRole('checkbox', { name: 'Email: Due soon' })
+    expect(dueSoon).toBeEnabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Due soon' }))
+    expect(dueSoon).toBeDisabled()
+    expect(dueSoon).not.toBeChecked()
   })
 
   it('shows an error state with retry', async () => {

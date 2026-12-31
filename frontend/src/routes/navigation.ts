@@ -1,4 +1,5 @@
 import {
+  Activity,
   BarChart3,
   CalendarDays,
   FileText,
@@ -6,6 +7,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   ListChecks,
+  ScrollText,
   Settings,
   ShieldCheck,
   Users,
@@ -30,6 +32,8 @@ export const MAIN_NAV: NavItem[] = [
   { label: 'Team Members', to: '/team', icon: Users },
   { label: 'Reports', to: '/reports', icon: FileText, roles: ['ADMIN', 'PROJECT_MANAGER'] },
   { label: 'User Management', to: '/admin/users', icon: ShieldCheck, roles: ['ADMIN'] },
+  { label: 'Audit Log', to: '/admin/audit', icon: ScrollText, roles: ['ADMIN'] },
+  { label: 'System Status', to: '/admin/system', icon: Activity, roles: ['ADMIN'] },
 ]
 
 export const GENERAL_NAV: NavItem[] = [

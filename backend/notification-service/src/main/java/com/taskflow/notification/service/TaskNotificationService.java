@@ -7,12 +7,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
 import com.taskflow.auth.api.UserDirectory;
 import com.taskflow.auth.api.UserSummary;
-import com.taskflow.notification.api.TaskEventReceiver;
+import com.taskflow.common.Texts;
 import com.taskflow.notification.entity.Notification;
 import com.taskflow.notification.entity.NotificationType;
 import com.taskflow.notification.service.NotificationCreator.Content;
@@ -24,7 +25,7 @@ import com.taskflow.task.api.TaskNotificationEvent;
  * people who switched the type off are skipped.
  */
 @Service
-public class TaskNotificationService implements TaskEventReceiver {
+public class TaskNotificationService {
 
 	static final int MAX_TITLE_IN_MESSAGE = 120;
 	static final int MAX_COMMENT_EXCERPT = 140;
@@ -38,8 +39,7 @@ public class TaskNotificationService implements TaskEventReceiver {
 	}
 
 	/** Deliberately not one transaction: no database connection is held while the auth service is asked. */
-	@Override
-	public void receive(TaskNotificationEvent event) {
+	public void receive(UUID eventId, TaskNotificationEvent event) {
 		Set<Long> mentioned = new LinkedHashSet<>(event.mentionedUserIds() == null ? List.of() : event.mentionedUserIds());
 		Set<Long> others = recipients(event);
 		others.removeAll(mentioned); // the mention says it all
@@ -64,7 +64,7 @@ public class TaskNotificationService implements TaskEventReceiver {
 		if (!others.isEmpty()) {
 			recipients.put(content(event, actorName, task), others);
 		}
-		creator.create(recipients, people);
+		creator.createForEvent(eventId, recipients, people);
 	}
 
 	/** Who hears of the event because of their part in the task. */
@@ -136,22 +136,11 @@ public class TaskNotificationService implements TaskEventReceiver {
 	}
 
 	static String quote(String text) {
-		return "“" + truncate(text == null ? "" : text, MAX_TITLE_IN_MESSAGE) + "”";
+		return "“" + Texts.shorten(text == null ? "" : text, MAX_TITLE_IN_MESSAGE) + "”";
 	}
 
 	private static String excerpt(String text) {
 		String oneLine = text == null ? "" : text.strip().replaceAll("\\s+", " ");
-		return truncate(oneLine, MAX_COMMENT_EXCERPT);
-	}
-
-	static String truncate(String text, int max) {
-		if (text.length() <= max) {
-			return text;
-		}
-		int end = max - 1;
-		if (Character.isHighSurrogate(text.charAt(end - 1))) {
-			end--; // never split a surrogate pair (emoji)
-		}
-		return text.substring(0, end).stripTrailing() + "…";
+		return Texts.shorten(oneLine, MAX_COMMENT_EXCERPT);
 	}
 }

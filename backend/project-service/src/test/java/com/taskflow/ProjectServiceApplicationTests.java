@@ -11,6 +11,6 @@ class ProjectServiceApplicationTests extends ServiceBaselineTests {
 
 	@Test
 	void flywayMigrationsAreApplied() {
-		assertThat(appliedMigrations()).containsExactly("3", "14");
+		assertThat(appliedMigrations()).containsExactly("3", "14", "16");
 	}
 }

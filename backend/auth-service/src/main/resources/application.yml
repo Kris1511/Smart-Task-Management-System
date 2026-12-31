@@ -6,7 +6,7 @@ spring:
   application:
     name: auth-service
   config:
-    import: classpath:taskflow-defaults.yml
+    import: classpath:taskflow-defaults.yml, classpath:taskflow-redis-defaults.yml
 
 server:
   port: ${AUTH_SERVICE_PORT:8081}
@@ -15,6 +15,11 @@ server:
   forward-headers-strategy: native
 
 taskflow:
+  internal:
+    services:
+      notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+  outbox:
+    enabled: true
   security:
     jwt:
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL_SECONDS:900}s
@@ -25,6 +30,22 @@ taskflow:
       max-failures-per-email: 5
       max-failures-per-ip: 20
       window: 15m
+    two-factor:                      # codes sent by email, for those who turned it on
+      code-ttl: 10m
+      max-attempts: 5
+      resend-after: 60s
+      max-resends: 3
+      max-codes-per-hour: 10
+    password-reset:                  # links sent by email
+      link-ttl: 30m
+      max-requests: 3
+      window: 15m
+    sign-in-history:                 # with network addresses and devices, so not for ever
+      keep: ${SIGN_IN_HISTORY_DAYS:180}d
+    cleanup:
+      enabled: true
+      initial-delay: 2m
+      interval: 6h
   # Creates the first ADMIN only while the users table is empty.
   bootstrap-admin:
     email: ${BOOTSTRAP_ADMIN_EMAIL:}

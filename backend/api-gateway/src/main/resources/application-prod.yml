@@ -6,6 +6,12 @@ server:
   # Only safe when the gateway is not reachable except through that proxy.
   forward-headers-strategy: native
 
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      password: ${REDIS_PASSWORD}
+
 taskflow:
   gateway:
     services:

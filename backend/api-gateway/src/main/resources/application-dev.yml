@@ -5,6 +5,8 @@ spring:
   config:
     import: optional:file:../../.env[.properties]
 
+springdoc.api-docs.enabled: ${API_DOCS_ENABLED:true}
+
 logging:
   level:
     com.taskflow: DEBUG

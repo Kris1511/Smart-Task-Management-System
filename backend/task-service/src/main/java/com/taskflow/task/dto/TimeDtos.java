@@ -6,6 +6,7 @@ import java.util.List;
 import com.taskflow.task.dto.TaskDtos.PersonRef;
 import com.taskflow.task.dto.TaskDtos.ProjectSummary;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -16,7 +17,10 @@ public final class TimeDtos {
 	}
 
 	/** Entered or corrected by hand. */
-	public record TimeEntryRequest(@NotNull Instant startedAt, @NotNull Instant endedAt, @Size(max = 255) String note) {
+	public record TimeEntryRequest(
+			@Schema(example = "2027-01-29T08:00:00Z") @NotNull Instant startedAt,
+			@Schema(example = "2027-01-29T09:30:00Z") @NotNull Instant endedAt,
+			@Schema(example = "First draft") @Size(max = 255) String note) {
 	}
 
 	public record TimedTask(long id, String title, ProjectSummary project) {

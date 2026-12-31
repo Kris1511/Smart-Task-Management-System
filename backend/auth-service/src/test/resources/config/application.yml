@@ -1,5 +1,13 @@
 # Test-only overrides (classpath:/config/ beats classpath:/ for the main application.yml).
 # These values exist only in tests and are never used by a running server.
+spring:
+  data:
+    redis:
+      host: 127.0.0.1              # closed port: only tests that import RedisTestConfiguration have a Redis
+      port: 1
+      connect-timeout: 10s        # no false misses on a slow machine; ProjectCacheTest covers the real limits
+      timeout: 10s
+
 taskflow:
   security:
     jwt:
@@ -10,6 +18,11 @@ taskflow:
       max-failures-per-ip: 10000
   internal:
     token-secret: VEVTVC1PTkxZIGludGVybmFsIGtleSAtIG5ldmVyIHVzZWQgb3V0c2lkZSB0aGUgdGVzdCBzdWl0ZQ==  # base64 of 'TEST-ONLY internal key - never used outside the test suite'
+    services:
+      notification: http://127.0.0.1:1   # closed port: tests import RecordingEventDelivery
+  outbox:
+    poll-interval: 1h              # a context of an earlier test class must not take the events of this one
+    retry-delay: 200ms
   bootstrap-admin:
     email: admin@test.local
     password: Admin-Test-Pass-1

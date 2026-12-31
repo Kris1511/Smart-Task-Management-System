@@ -11,6 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.taskflow.auth.entity.User;
 import com.taskflow.auth.repository.UserRepository;
+import com.taskflow.common.audit.AuditAction;
+import com.taskflow.common.audit.AuditTrail;
+import com.taskflow.common.audit.AuditTrail.Subject;
 import com.taskflow.common.security.Role;
 
 /**
@@ -25,16 +28,18 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
 
 	private final UserRepository users;
 	private final PasswordEncoder passwordEncoder;
+	private final AuditTrail audit;
 	private final String email;
 	private final String password;
 	private final String fullName;
 
-	public BootstrapAdminInitializer(UserRepository users, PasswordEncoder passwordEncoder,
+	public BootstrapAdminInitializer(UserRepository users, PasswordEncoder passwordEncoder, AuditTrail audit,
 			@Value("${taskflow.bootstrap-admin.email:}") String email,
 			@Value("${taskflow.bootstrap-admin.password:}") String password,
 			@Value("${taskflow.bootstrap-admin.full-name:Administrator}") String fullName) {
 		this.users = users;
 		this.passwordEncoder = passwordEncoder;
+		this.audit = audit;
 		this.email = email;
 		this.password = password;
 		this.fullName = fullName;
@@ -52,6 +57,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
 		}
 		PasswordPolicy.validate(password);
 		User admin = users.save(new User(fullName, email, passwordEncoder.encode(password), Role.ADMIN));
+		audit.record(AuditAction.USER_CREATED, null, Subject.user(admin.getId(), admin.getFullName()), null, Role.ADMIN.name());
 		log.info("Created bootstrap administrator account (id {})", admin.getId());
 	}
 }

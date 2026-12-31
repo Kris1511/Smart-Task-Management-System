@@ -22,12 +22,4 @@ class TaskNotificationServiceTest {
 		assertThat(TaskNotificationService.joinChanges(List.of("details", "priority", "due date")))
 				.isEqualTo("details, priority and due date");
 	}
-
-	@Test
-	void truncationKeepsTheLimitAndNeverSplitsAnEmoji() {
-		assertThat(TaskNotificationService.truncate("short", 10)).isEqualTo("short");
-		assertThat(TaskNotificationService.truncate("abcdefghijk", 5)).isEqualTo("abcd…");
-		String truncated = TaskNotificationService.truncate("abc😀def", 5);
-		assertThat(truncated).isEqualTo("abc…").hasSizeLessThanOrEqualTo(5);
-	}
 }

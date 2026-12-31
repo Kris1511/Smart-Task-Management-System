@@ -43,6 +43,15 @@ function summary(overrides: Partial<AnalyticsSummary> = {}): AnalyticsSummary {
     workload: [
       { userId: 4, fullName: 'Asha Rao', jobTitle: null, active: true, activeTasks: 3, overdueTasks: 1, status: 'HIGH' },
     ],
+    performance: {
+      createdBefore: 4,
+      completedBefore: 5,
+      averageCompletionDays: 1,
+      onTime: 3,
+      late: 1,
+      onTimeRate: 0.75,
+      effort: { tasks: 2, estimatedMinutes: 300, trackedSeconds: 19_800, tasksLeftOut: 1 },
+    },
     ...overrides,
   }
 }
@@ -71,6 +80,41 @@ describe('AnalyticsPage', () => {
     expect(within(projects).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 4 tasks done')
     expect(screen.getByRole('table', { name: 'Team workload' })).toHaveTextContent('Asha Rao')
     expect(screen.getByRole('link', { name: 'See everyone' })).toHaveAttribute('href', '/team?sort=workload,desc')
+  })
+
+  it('says how the completed tasks went', async () => {
+    vi.mocked(fetchAnalytics).mockResolvedValue(summary())
+    renderApp('/analytics', 'EMPLOYEE')
+
+    const tiles = await screen.findByRole('list', { name: 'Performance' })
+    const tile = (label: string) => within(tiles).getByText(label).closest('li')
+    expect(tile('Completed, against the period before')).toHaveTextContent('−3')
+    expect(tile('Completed, against the period before')).toHaveTextContent('2 now, 5 before')
+    expect(tile('Average completion time')).toHaveTextContent('1.0day')
+    expect(tile('Completed on time')).toHaveTextContent('75%')
+    expect(tile('Completed on time')).toHaveTextContent('3 of 4 tasks with a due date')
+    expect(tile('Recorded of the estimated time')).toHaveTextContent('110%')
+    expect(tile('Recorded of the estimated time')).toHaveTextContent('5 h 30 min of 5 h, 2 tasks')
+  })
+
+  it('labels performance figures that cannot be calculated', async () => {
+    vi.mocked(fetchAnalytics).mockResolvedValue(
+      summary({
+        performance: {
+          createdBefore: 0,
+          completedBefore: 2,
+          averageCompletionDays: null,
+          onTime: 0,
+          late: 0,
+          onTimeRate: null,
+          effort: { tasks: 0, estimatedMinutes: 0, trackedSeconds: 0, tasksLeftOut: 2 },
+        },
+      }),
+    )
+    renderApp('/analytics', 'EMPLOYEE')
+    const tiles = await screen.findByRole('list', { name: 'Performance' })
+    expect(within(tiles).getAllByText('Unavailable')).toHaveLength(3)
+    expect(within(tiles).getByText('±0')).toBeInTheDocument()
   })
 
   it('offers the trend as a table', async () => {

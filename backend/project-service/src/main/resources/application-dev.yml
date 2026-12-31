@@ -12,6 +12,8 @@ spring:
     hikari:
       maximum-pool-size: 5
 
+springdoc.api-docs.enabled: ${API_DOCS_ENABLED:true}
+
 server:
   address: 127.0.0.1               # other machines go through the gateway
 

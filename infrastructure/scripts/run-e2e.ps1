@@ -5,7 +5,8 @@
 .DESCRIPTION
   Starts a complete, separate TaskFlow with an empty temporary database and passwords made up for this run, on ports of
   its own. It can run while the normal development version is running, and never touches its data. In order:
-    1. MySQL and Redis in temporary containers, the four databases and accounts, the five backend processes, the built web app
+    1. MySQL, Redis and a mailbox in temporary containers, the four databases and accounts, the five backend processes, the
+       built web app
     2. the browser tests in frontend\e2e (needs Google Chrome); the last one after Redis has been stopped
     3. check-database-isolation.ps1: no service used another service's database
     4. the service logs: no errors, no passwords or keys, and the cache was in use until Redis was stopped
@@ -33,15 +34,16 @@ $instance = Join-Path $RepoRoot ".run\e2e"
 $keptLogs = Join-Path $RepoRoot ".run\e2e-logs"
 $container = "taskflow-e2e-mysql"
 $redis = "taskflow-e2e-redis"
+$mailbox = "taskflow-e2e-mailbox"
 $ports = [ordered]@{ MYSQL_PORT = 13307; REDIS_PORT = 16379; GATEWAY_PORT = 18080; AUTH_SERVICE_PORT = 18081; PROJECT_SERVICE_PORT = 18082
-	TASK_SERVICE_PORT = 18083; NOTIFICATION_SERVICE_PORT = 18084; WEB = 15173 }
+	TASK_SERVICE_PORT = 18083; NOTIFICATION_SERVICE_PORT = 18084; MAIL_PORT = 11025; WEB = 15173; MAILBOX = 18025 }
 $webUrl = "http://127.0.0.1:$($ports.WEB)"
 $script:web = $null
 
 function Remove-Everything {
 	if ($script:web -and -not $script:web.HasExited) { $script:web.Kill(); $script:web.WaitForExit() }
 	if (Test-Path (Join-Path $instance ".run\backend.json")) { & (Join-Path $PSScriptRoot "stop-backend.ps1") -InstanceDir $instance | Out-Null }
-	foreach ($name in $container, $redis) { if (docker ps -aq --filter "name=^$name`$") { docker rm -f -v $name | Out-Null } }
+	foreach ($name in $container, $redis, $mailbox) { if (docker ps -aq --filter "name=^$name`$") { docker rm -f -v $name | Out-Null } }
 	if (Test-Path $instance) { Remove-Item -Recurse -Force $instance }
 }
 
@@ -50,7 +52,7 @@ if ($CleanUp) { Remove-Everything; Write-Output "Cleaned up."; return }
 # ---- Checks ----
 
 if (-not (Test-Path (Join-Path $frontend "node_modules\@playwright\test\cli.js"))) { throw "Run 'npm install' in the frontend folder first." }
-if ((Test-Path $instance) -or (docker ps -aq --filter "name=^$container`$") -or (docker ps -aq --filter "name=^$redis`$")) {
+if ((Test-Path $instance) -or (docker ps -aq --filter "name=^taskflow-e2e-")) {
 	throw "Another run is still going, or an earlier one was interrupted. If none is running, clean up with: run-e2e.ps1 -CleanUp"
 }
 if ($LASTEXITCODE -ne 0) { throw "Docker is not running. Start Docker Desktop first." }
@@ -71,17 +73,22 @@ $secrets = [ordered]@{ MYSQL_ROOT_PASSWORD = New-Secret 24; JWT_SECRET = New-Sec
 	BOOTSTRAP_ADMIN_PASSWORD = "E2e1-" + (New-Secret 15) }
 foreach ($service in $ServiceDatabases) { $secrets[$service.Password] = New-Secret 24 }
 $settings = [ordered]@{ MYSQL_HOST = "127.0.0.1"; REDIS_HOST = "127.0.0.1"; CORS_ALLOWED_ORIGINS = $webUrl; BOOTSTRAP_ADMIN_EMAIL = "admin@e2e.test"
-	BOOTSTRAP_ADMIN_NAME = "Administrator" }
+	BOOTSTRAP_ADMIN_NAME = "Administrator"; MAIL_HOST = "127.0.0.1"; MAIL_SECURITY = "none"; MAIL_FROM = "TaskFlow <taskflow@e2e.test>"
+	APP_URL = $webUrl }
+# Emails wait a while, so that several become one, and are skipped if the person has seen the news in the meantime.
+$settings["taskflow.mail.delay"] = "2s"
+$settings["taskflow.mail.interval"] = "2s"
 # On a busy computer a single answer from Redis can take longer than the usual 0.5 s, and the service would go on without it.
 # That limit has a test of its own (ProjectCacheTest); here every loss of Redis should be a real one.
 $settings["spring.data.redis.timeout"] = "10s"
-foreach ($name in $ports.Keys) { if ($name -ne "WEB") { $settings[$name] = $ports[$name] } }
+foreach ($name in $ports.Keys) { if ($name -notin "WEB", "MAILBOX") { $settings[$name] = $ports[$name] } }
 foreach ($name in "AUTH_SERVICE", "PROJECT_SERVICE", "TASK_SERVICE", "NOTIFICATION_SERVICE") {
 	$settings["${name}_URL"] = "http://127.0.0.1:$($ports["${name}_PORT"])"
 }
 
 $testVariables = @{ API_PROXY_TARGET = "http://127.0.0.1:$($ports.GATEWAY_PORT)"; E2E_BASE_URL = $webUrl
-	E2E_ADMIN_EMAIL = $settings.BOOTSTRAP_ADMIN_EMAIL; E2E_ADMIN_PASSWORD = $secrets.BOOTSTRAP_ADMIN_PASSWORD }
+	E2E_ADMIN_EMAIL = $settings.BOOTSTRAP_ADMIN_EMAIL; E2E_ADMIN_PASSWORD = $secrets.BOOTSTRAP_ADMIN_PASSWORD
+	E2E_MAILBOX_URL = "http://127.0.0.1:$($ports.MAILBOX)" }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 function Write-Step([string]$text) { Write-Output ("[{0,3:n0} s] {1}" -f $clock.Elapsed.TotalSeconds, $text) }
 $succeeded = $false
@@ -98,11 +105,14 @@ try {
 
 	# ---- 1. Start ----
 
-	Write-Step "Starting a temporary MySQL and Redis and building the web app"
+	Write-Step "Starting a temporary MySQL, Redis and mailbox and building the web app"
 	# Same image and settings as in docker-compose.yml. PowerShell 5.1 passes on a quote only if it is written as \".
 	docker run -d --name $redis -p "127.0.0.1:$($ports.REDIS_PORT):6379" --user redis --tmpfs /data --env-file $redisEnvFile `
 		redis:8.12.2-alpine sh -c 'exec redis-server --save \"\" --appendonly no --maxmemory 64mb --maxmemory-policy volatile-ttl --requirepass \"$REDIS_PASSWORD\"' | Out-Null
 	if ($LASTEXITCODE -ne 0) { throw "Could not start the Redis container; see the message above." }
+	docker run -d --name $mailbox -p "127.0.0.1:$($ports.MAIL_PORT):1025" -p "127.0.0.1:$($ports.MAILBOX):8025" --user 65534:65534 `
+		axllent/mailpit:v1.35.1 | Out-Null
+	if ($LASTEXITCODE -ne 0) { throw "Could not start the mailbox container; see the message above." }
 	# The longer digest length lets check-database-isolation.ps1 see long statements completely (the longest, a query of the
 	# Java driver, has nearly 6,000 characters); the two size limits keep the memory this takes small.
 	# This database need not survive a crash, so it does not wait for the disk on every save: in Docker Desktop that can take
@@ -148,7 +158,7 @@ try {
 	$login = @{ email = $settings.BOOTSTRAP_ADMIN_EMAIL; password = $secrets.BOOTSTRAP_ADMIN_PASSWORD } | ConvertTo-Json
 	$deadline = (Get-Date).AddMinutes(3)
 	$token = $null
-	foreach ($path in "auth/login", "projects", "tasks", "dashboard/summary", "team", "analytics", "reports/projects", "notifications") {
+	foreach ($path in "auth/login", "projects", "tasks", "dashboard/summary", "dashboard/insights", "team", "analytics", "reports/projects", "notifications") {
 		while ($true) {
 			try {
 				if ($path -eq "auth/login") {
@@ -167,7 +177,7 @@ try {
 	Push-Location $frontend
 	try {
 		# One after the other: the first one counts on an empty system.
-		foreach ($spec in "workflow.spec.ts", "task-features.spec.ts", "collaboration.spec.ts") {
+		foreach ($spec in "workflow.spec.ts", "task-features.spec.ts", "collaboration.spec.ts", "reports.spec.ts", "account-security.spec.ts", "operations.spec.ts") {
 			node node_modules\@playwright\test\cli.js test $spec
 			if ($LASTEXITCODE -ne 0) { throw "Browser tests failed; see above, and frontend\test-results for screenshots and traces." }
 		}
@@ -209,7 +219,8 @@ try {
 		$found = @($logs | Select-String -SimpleMatch -List -Pattern $secrets[$name])
 		if ($found.Count -gt 0) { throw "The value of $name appears in $($found[0].Filename)." }
 	}
-	Write-Output "  ok    no errors, and none of the $($secrets.Count) passwords and keys"
+	if (@($logs | Select-String -SimpleMatch -List "token=").Count -gt 0) { throw "A link for a new password appears in the logs." }
+	Write-Output "  ok    no errors, none of the $($secrets.Count) passwords and keys, and no link for a new password"
 	$succeeded = $true
 }
 finally {

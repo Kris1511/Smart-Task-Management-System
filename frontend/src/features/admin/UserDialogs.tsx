@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
 import { ROLES, type Role, type UpdateUserRequest, type User } from '../../api/types'
+import { listUserSignIns } from '../../api/users'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog, Dialog } from '../../components/ui/Dialog'
 import { SelectField, TextField } from '../../components/ui/FormField'
 import { ROLE_LABELS } from '../../utils/format'
-import { useCreateUser, useResetPassword, useUpdateUser } from './queries'
+import { SignInHistory } from '../profile/SignInHistory'
+import { useCreateUser, useDisableTwoFactor, useResetPassword, useUpdateUser } from './queries'
 import { passwordError, validateUserForm, type UserFormErrors, type UserFormValues } from './userValidation'
 
 const PASSWORD_HINT = '8–64 characters, mixing letters with numbers or symbols.'
@@ -210,7 +212,7 @@ export function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: User;
           </div>
           {sessionNote && (
             <p className="rounded-lg bg-page px-3 py-2 text-xs text-ink-muted">
-              Saving signs this person out of their other sessions. Access already granted ends within 15 minutes.
+              Saving signs this person out everywhere.
             </p>
           )}
           <div className="mt-2 flex justify-end gap-2">
@@ -283,6 +285,45 @@ export function ResetPasswordDialog({ user, onClose, onDone }: { user: User; onC
           </Button>
         </div>
       </form>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Two-factor sign-in and sign-in history
+// ---------------------------------------------------------------------------
+
+/** For somebody who cannot get the codes any more. */
+export function DisableTwoFactorDialog({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: (user: User) => void }) {
+  const disable = useDisableTwoFactor()
+  return (
+    <ConfirmDialog
+      open
+      title="Turn off two-factor sign-in?"
+      message={
+        disable.isError ? (
+          <span role="alert" className="text-critical-ink">
+            {disable.error.message}
+          </span>
+        ) : (
+          `${user.fullName} can then sign in with the password alone, and is told by email. Do this only if you are sure who is asking.`
+        )
+      }
+      confirmLabel="Turn off"
+      destructive
+      loading={disable.isPending}
+      onConfirm={() => disable.mutate(user.id, { onSuccess: onDone })}
+      onCancel={onClose}
+    />
+  )
+}
+
+export function SignInHistoryDialog({ user, onClose }: { user: User; onClose: () => void }) {
+  return (
+    <Dialog open onClose={onClose} title="Sign-in history" description={`Attempts to sign in as ${user.fullName}, newest first.`}>
+      <div className="max-h-[60vh] overflow-y-auto">
+        <SignInHistory queryKey={['admin', 'sign-ins', user.id]} load={(page, size) => listUserSignIns(user.id, page, size)} />
+      </div>
     </Dialog>
   )
 }

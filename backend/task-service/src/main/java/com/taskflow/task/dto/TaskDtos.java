@@ -8,6 +8,7 @@ import com.taskflow.task.entity.TaskEventType;
 import com.taskflow.task.entity.TaskPriority;
 import com.taskflow.task.entity.TaskStatus;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -29,14 +30,14 @@ public final class TaskDtos {
 	 * and must be an active member of the project. {@code dueAt} is a UTC instant.
 	 */
 	public record CreateTaskRequest(
-			@NotNull Long projectId,
-			@NotBlank @Size(max = 200) String title,
-			@Size(max = 5000) String description,
-			Long assigneeUserId,
-			TaskStatus status,
-			TaskPriority priority,
-			Instant dueAt,
-			@Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes) {
+			@Schema(example = "1") @NotNull Long projectId,
+			@Schema(example = "Write the first page") @NotBlank @Size(max = 200) String title,
+			@Schema(example = "About 300 words") @Size(max = 5000) String description,
+			@Schema(example = "12") Long assigneeUserId,
+			@Schema(example = "TODO") TaskStatus status,
+			@Schema(example = "HIGH") TaskPriority priority,
+			@Schema(example = "2027-01-31T16:00:00Z") Instant dueAt,
+			@Schema(example = "120") @Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes) {
 	}
 
 	/**
@@ -47,30 +48,35 @@ public final class TaskDtos {
 	 * @param overrideDependencies managers only: DONE although the task still waits for others
 	 */
 	public record UpdateTaskRequest(
-			@NotBlank @Size(max = 200) String title,
-			@Size(max = 5000) String description,
-			Long assigneeUserId,
-			@NotNull TaskStatus status,
-			@NotNull TaskPriority priority,
-			Instant dueAt,
-			@Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes,
-			Long version,
-			Boolean overrideDependencies) {
+			@Schema(example = "Write the first page") @NotBlank @Size(max = 200) String title,
+			@Schema(example = "About 300 words") @Size(max = 5000) String description,
+			@Schema(example = "12") Long assigneeUserId,
+			@Schema(example = "IN_PROGRESS") @NotNull TaskStatus status,
+			@Schema(example = "URGENT") @NotNull TaskPriority priority,
+			@Schema(example = "2027-01-31T16:00:00Z") Instant dueAt,
+			@Schema(example = "180") @Min(1) @Max(MAX_ESTIMATE_MINUTES) Integer estimatedMinutes,
+			@Schema(example = "3") Long version,
+			@Schema(example = "false") Boolean overrideDependencies) {
 	}
 
 	/** {@code overrideDependencies}: managers only, DONE although the task still waits for others. */
-	public record UpdateStatusRequest(@NotNull TaskStatus status, Boolean overrideDependencies) {
+	public record UpdateStatusRequest(
+			@Schema(example = "IN_REVIEW") @NotNull TaskStatus status,
+			@Schema(example = "false") Boolean overrideDependencies) {
 	}
 
 	/** Gives the tasks to one person. */
-	public record ReassignRequest(@NotEmpty @Size(max = 50) List<@NotNull Long> taskIds, @NotNull Long assigneeUserId) {
+	public record ReassignRequest(
+			@Schema(example = "[1, 2]") @NotEmpty @Size(max = 50) List<@NotNull Long> taskIds,
+			@Schema(example = "12") @NotNull Long assigneeUserId) {
 	}
 
-	public record AddDependencyRequest(@NotNull Long predecessorTaskId) {
+	public record AddDependencyRequest(@Schema(example = "2") @NotNull Long predecessorTaskId) {
 	}
 
 	/** To add a comment, and to change its text. */
-	public record CommentRequest(@NotBlank @Size(max = 2000) String body) {
+	public record CommentRequest(
+			@Schema(example = "@Anna Example, the draft is ready.") @NotBlank @Size(max = 2000) String body) {
 	}
 
 	public record PersonRef(long id, String fullName) {

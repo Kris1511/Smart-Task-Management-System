@@ -78,6 +78,7 @@ else
     echo "JWT_SECRET=$(secret)"
     echo "INTERNAL_TOKEN_SECRET=$(secret)"
     echo "CORS_ALLOWED_ORIGINS=https://$domain"
+    echo "APP_URL=https://$domain"
     echo "BOOTSTRAP_ADMIN_EMAIL=$email"
     echo "BOOTSTRAP_ADMIN_PASSWORD=Tf1-$(openssl rand -hex 12)"
   } | install -o deploy -g deploy -m 600 /dev/stdin /opt/taskflow/.env

@@ -401,7 +401,12 @@ const SCREENS_FOR_EVERYONE = [
   ['Help & Support', 'Help & Support'],
 ]
 const SCREENS_FOR_MANAGERS = [...SCREENS_FOR_EVERYONE, ['Reports', 'Reports']]
-const SCREENS_FOR_ADMINS = [...SCREENS_FOR_MANAGERS, ['User Management', 'User management']]
+const SCREENS_FOR_ADMINS = [
+  ...SCREENS_FOR_MANAGERS,
+  ['User Management', 'User management'],
+  ['Audit Log', 'Audit log'],
+  ['System Status', 'System status'],
+]
 
 for (const [role, screens, getPage] of [
   ['an administrator', SCREENS_FOR_ADMINS, () => admin],
